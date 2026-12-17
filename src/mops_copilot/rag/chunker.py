@@ -44,4 +44,14 @@ def chunk_document(
        start (without the ``#`` marks), or ``None``.
     9. The same input always gives the same output.
     """
-    raise NotImplementedError("chunk_document: yours to write, see specs/phase2_rag.md")
+    if overlap < 0 or overlap >= max_chars:
+        raise ValueError("overlap must be >= 0 and < max_chars")
+
+    body = doc.body.strip()
+    if not body:
+        return []
+   
+    # rule 4: if body fits in max_chars, return [Chunk(...)]  <- you write this
+
+    raise NotImplementedError("splitting not written yet")
+     
