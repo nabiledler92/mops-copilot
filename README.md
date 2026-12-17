@@ -9,14 +9,16 @@ All data is public or synthetic.
 
 ## Status
 
-**Phase 0: foundations.** A one-node LangGraph makes a single Claude call, traced to the
-LangSmith project `mops-copilot-dev`. CI runs ruff, mypy, pytest and gitleaks on every pull
-request.
+**Phase 1: a synthetic marketing world and the first eval set.** A seeded generator builds a
+made-up B2B company (Halvard Analytics) with ad spend, web sessions, leads, Apollo-style
+outreach, Pipedrive-style deals, and 25 team documents whose numbers match the tables. Five
+stories are planted in the data so answers can be checked, and a 42-question eval set covers
+docs-only, data-only and mixed questions.
 
 | Phase | What | Status |
 |---|---|---|
-| 0 | Foundations: repo, CI, secrets scanning, first trace | in progress |
-| 1 | Synthetic marketing world and eval set v0 | |
+| 0 | Foundations: repo, CI, secrets scanning, first trace | done |
+| 1 | Synthetic marketing world and eval set v0 | in progress |
 | 2 | RAG v1 | |
 | 3 | Evals that drive the changes | |
 | 4 | Agent and tools (text-to-SQL, CRM mocks) | |
@@ -39,6 +41,34 @@ uv run mops-ask "What is a good cost per lead for B2B SaaS webinars?"
 Then open the `mops-copilot-dev` project in LangSmith to see the trace: the graph run, the
 `answer` node and the Claude call, with tokens and latency.
 
+## The synthetic world (phase 1)
+
+```bash
+uv run mops-data generate          # tables, docs and eval set from seed 42
+uv run mops-data load-db           # into Postgres/Supabase (needs DATABASE_URL)
+uv run mops-data publish-hf        # Hugging Face dataset (needs HF_TOKEN, HF_DATASET_REPO)
+uv run mops-data upload-evals      # LangSmith dataset mops-copilot-eval-v0
+```
+
+`generate` writes to `data/generated/` (git-ignored, rebuilt from the seed) and
+`evals/eval_v0.jsonl` (committed, so changes to the eval set show up in review).
+`load-db` creates and refills only the `mops` and `mops_truth` schemas, so it is safe to
+rerun.
+
+| What | Where |
+|---|---|
+| Fixed facts and planted stories | `src/mops_copilot/synth/catalog.py` |
+| Table generator | `src/mops_copilot/synth/world.py` |
+| Metric definitions (shared by docs, evals and tests) | `src/mops_copilot/synth/metrics.py` |
+| Documents | `src/mops_copilot/synth/docs.py` |
+| Eval set | `src/mops_copilot/synth/evalset.py`, `evals/eval_v0.jsonl` |
+| Postgres schema | `src/mops_copilot/synth/schema.py`, `sql/schema.sql` |
+
+Planted stories: the October CPL rise after LinkedIn Retargeting is paused, the July
+Google tracking bug, the June and September webinars, the outbound sequence A/B test and
+the failed Meta test. The `mops_truth` schema holds answer keys for the golden record work
+(which records are the same company or person); never give the copilot access to it.
+
 ## Develop
 
 ```bash
@@ -58,5 +88,8 @@ src/mops_copilot/
   config.py   settings from environment variables
   graph.py    the LangGraph (phase 0: one node, one model call)
   cli.py      `mops-ask` command
-tests/        unit tests, no network needed
+  synth/      phase 1 synthetic world and eval set (`mops-data` command)
+evals/        eval set v0
+sql/          Postgres schema (generated from synth/schema.py)
+tests/        unit tests; the database test runs when TEST_DATABASE_URL is set
 ```
