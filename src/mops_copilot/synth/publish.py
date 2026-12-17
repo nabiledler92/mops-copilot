@@ -90,7 +90,7 @@ def _example(item: dict[str, Any]) -> dict[str, Any]:
             "source_ids": item["source_ids"],
             "facts": item["facts"],
         },
-        "metadata": {"id": item["id"], "slice": item["slice"]},
+        "metadata": {"id": item["id"], "slice": item["slice"], "kind": item.get("kind", "direct")},
     }
 
 
@@ -116,11 +116,18 @@ def sync_evals(path: Path, dataset_name: str = EVAL_DATASET) -> str:
         ex = existing.get(item_id)
         if ex is None:
             continue
-        if ex.inputs == want["inputs"] and ex.outputs == want["outputs"]:
+        # LangSmith adds its own metadata keys (such as dataset_split): compare only
+        # ours, and keep theirs when updating.
+        stored = ex.metadata or {}
+        same = ex.inputs == want["inputs"] and ex.outputs == want["outputs"]
+        if same and all(stored.get(k) == v for k, v in want["metadata"].items()):
             unchanged += 1
             continue
         client.update_example(
-            ex.id, inputs=want["inputs"], outputs=want["outputs"], metadata=want["metadata"]
+            ex.id,
+            inputs=want["inputs"],
+            outputs=want["outputs"],
+            metadata={**stored, **want["metadata"]},
         )
         updated.append(item_id)
     added = [item_id for item_id in wanted if item_id not in existing]

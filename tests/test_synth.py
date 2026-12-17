@@ -7,6 +7,7 @@ import csv
 import json
 import os
 import re
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ import pytest
 from mops_copilot.synth import catalog as cat
 from mops_copilot.synth import metrics as m
 from mops_copilot.synth.docs import build_docs
-from mops_copilot.synth.evalset import build_evalset
+from mops_copilot.synth.evalset import IDK, build_evalset
 from mops_copilot.synth.output import write_world
 from mops_copilot.synth.schema import TABLES, TRUTH_TABLES, render_sql
 from mops_copilot.synth.world import World, generate
@@ -158,16 +159,46 @@ def test_docs_quote_the_data(world: World) -> None:
     assert m.money(oct_cpl.cpl) in docs["mtg_2026_10_27"]
 
 
+def test_docs_facts_appear_in_their_source_docs(world: World) -> None:
+    """Every fact in a docs question is stated in the docs it cites."""
+    from mops_copilot.rag.evaluate import fact_found
+
+    text = {d.doc_id: d.markdown() for d in build_docs(world)}
+    for item in build_evalset(world):
+        if item["slice"] != "docs":
+            continue
+        sources = " ".join(text[s] for s in item["source_ids"])
+        for key, value in item["facts"].items():
+            assert fact_found(sources, value), (item["id"], key, value)
+
+
+def test_evalset_idk_matches_the_copilot() -> None:
+    from mops_copilot.rag import graph
+    from mops_copilot.synth import evalset
+
+    assert evalset.IDK == graph.IDK
+
+
 def test_eval_set_shape(world: World) -> None:
     items = build_evalset(world)
     doc_ids = {d.doc_id for d in build_docs(world)}
-    assert 40 <= len(items) <= 45
+    assert 55 <= len(items) <= 65
     assert len({i["id"] for i in items}) == len(items)
     slices = {s: [i for i in items if i["slice"] == s] for s in ("docs", "data", "mixed")}
     assert all(len(v) >= 10 for v in slices.values())
+    docs_kinds = Counter(i["kind"] for i in slices["docs"])
+    assert docs_kinds["paraphrase"] >= 5 and docs_kinds["multi_doc"] >= 5
+    assert docs_kinds["unanswerable"] >= 3
     for it in items:
         assert len(it["question"]) > 15
-        assert it["reference_answer"] and it["source_ids"]
+        assert it["reference_answer"]
+        if it["kind"] == "unanswerable":
+            assert it["slice"] == "docs" and not it["source_ids"] and not it["facts"], it["id"]
+            assert it["reference_answer"] == IDK, it["id"]
+            continue
+        assert it["source_ids"], it["id"]
+        if it["kind"] == "multi_doc":
+            assert len(it["source_ids"]) >= 2, it["id"]
         for src in it["source_ids"]:
             if src.startswith("table:"):
                 assert src.removeprefix("table:") in TABLES, src
@@ -313,3 +344,93 @@ def test_sync_evals_updates_changed_and_adds_new(
     assert calls == {"update": [("u2", "A2 new")], "create": ["d03"]}
     assert "1 updated, 1 added, 1 unchanged" in report
     assert "only in LangSmith (left as is): x99" in report
+
+
+def test_sync_evals_updates_metadata_only_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An example whose question and answer match but whose metadata lacks a new key
+    (``kind``) is still updated."""
+    from types import SimpleNamespace
+
+    from mops_copilot.synth import publish
+
+    item = {
+        "id": "d01",
+        "slice": "docs",
+        "kind": "direct",
+        "question": "Q1?",
+        "reference_answer": "A1",
+        "source_ids": ["a"],
+        "facts": {},
+    }
+    path = tmp_path / "evals.jsonl"
+    path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+    ex = publish._example(item)
+    old = SimpleNamespace(
+        id="u1", inputs=ex["inputs"], outputs=ex["outputs"], metadata={"id": "d01", "slice": "docs"}
+    )
+    updates: list[dict[str, Any]] = []
+
+    class FakeClient:
+        def has_dataset(self, **_: Any) -> bool:
+            return True
+
+        def list_examples(self, **_: Any) -> list[SimpleNamespace]:
+            return [old]
+
+        def update_example(self, example_id: str, **kwargs: Any) -> None:
+            updates.append(kwargs["metadata"])
+
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test")
+    monkeypatch.setattr("langsmith.Client", FakeClient)
+    report = publish.sync_evals(path)
+    assert updates == [{"id": "d01", "slice": "docs", "kind": "direct"}]
+    assert report.startswith("mops-copilot-eval-v0: 1 updated, 0 added, 0 unchanged")
+
+
+def test_sync_evals_ignores_and_keeps_langsmith_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Keys LangSmith adds (dataset_split) neither trigger an update nor get dropped."""
+    from types import SimpleNamespace
+
+    from mops_copilot.synth import publish
+
+    items = [
+        {
+            "id": i,
+            "slice": "docs",
+            "kind": "direct",
+            "question": f"{i}?",
+            "reference_answer": a,
+            "source_ids": ["a"],
+            "facts": {},
+        }
+        for i, a in (("d01", "A1"), ("d02", "A2 new"))
+    ]
+    path = tmp_path / "evals.jsonl"
+    path.write_text("".join(json.dumps(it) + "\n" for it in items), encoding="utf-8")
+
+    def stored(item: dict[str, Any], uid: str) -> SimpleNamespace:
+        ex = publish._example(item)
+        meta = {**ex["metadata"], "dataset_split": ["base"]}
+        return SimpleNamespace(id=uid, inputs=ex["inputs"], outputs=ex["outputs"], metadata=meta)
+
+    updates: list[dict[str, Any]] = []
+
+    class FakeClient:
+        def has_dataset(self, **_: Any) -> bool:
+            return True
+
+        def list_examples(self, **_: Any) -> list[SimpleNamespace]:
+            return [stored(items[0], "u1"), stored({**items[1], "reference_answer": "A2"}, "u2")]
+
+        def update_example(self, example_id: str, **kwargs: Any) -> None:
+            updates.append(kwargs["metadata"])
+
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test")
+    monkeypatch.setattr("langsmith.Client", FakeClient)
+    report = publish.sync_evals(path)
+    assert report.startswith("mops-copilot-eval-v0: 1 updated, 0 added, 1 unchanged")
+    assert updates == [{"id": "d02", "slice": "docs", "kind": "direct", "dataset_split": ["base"]}]
