@@ -50,8 +50,23 @@ def chunk_document(
     body = doc.body.strip()
     if not body:
         return []
-   
-    # rule 4: if body fits in max_chars, return [Chunk(...)]  <- you write this
+
+    if len(body) <= max_chars:
+        section = None
+        for line in body.splitlines():
+            if line.startswith("#"):
+                section = line.lstrip("#").strip()
+                break
+        return [
+            Chunk(
+                f"{doc.doc_id}#000",  # chunk_id
+                doc.doc_id,  # doc_id
+                0,  # index
+                body,  # text
+                doc.title,  # title
+                doc.doc_type,  # doc_type
+                section,  # section
+            )
+        ]
 
     raise NotImplementedError("splitting not written yet")
-     
