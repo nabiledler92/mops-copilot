@@ -12,6 +12,7 @@ The full spec is in ``specs/phase2_rag.md``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import psycopg
@@ -37,7 +38,29 @@ def cosine_top_k(
        them all.
     4. Vectors of different lengths raise ``ValueError``.
     """
-    raise NotImplementedError("cosine_top_k: yours to write, see specs/phase2_rag.md")
+    if k <= 0:
+        return []
+
+    def norm(v: Sequence[float]) -> float:
+        return math.sqrt(sum(x * x for x in v))
+
+    q_norm = norm(query)
+    hits: list[Hit] = []
+    for chunk, vector in candidates:
+        if len(vector) != len(query):
+            raise ValueError(
+                f"{chunk.chunk_id}: vector has {len(vector)} values, query has {len(query)}"
+            )
+        v_norm = norm(vector)
+        if q_norm == 0 or v_norm == 0:
+            score = 0.0
+        else:
+            dot = sum(a * b for a, b in zip(query, vector, strict=True))
+            score = dot / (q_norm * v_norm)
+        hits.append(Hit(chunk, score))
+
+    hits.sort(key=lambda h: (-h.score, h.chunk.chunk_id))
+    return hits[:k]
 
 
 class PgRetriever:
