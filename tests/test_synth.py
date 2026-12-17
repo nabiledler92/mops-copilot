@@ -206,3 +206,21 @@ def test_load_db_round_trip(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
             (cat.PAID_MEDIA,),
         ).fetchone()
     assert row is not None and float(row[0]) == pytest.approx(sep.spend)
+
+
+def test_cli_reads_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`mops-data` must pick up keys from .env, like `mops-ask` does."""
+    from mops_copilot.synth import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    (tmp_path / ".env").write_text("DATABASE_URL=postgresql://from-dotenv.invalid/x\n")
+    seen: dict[str, str | None] = {}
+
+    def fake_load_db(data: Path, include_truth: bool = True) -> dict[str, int]:
+        seen["url"] = os.environ.get("DATABASE_URL")
+        return {}
+
+    monkeypatch.setattr("mops_copilot.synth.publish.load_db", fake_load_db)
+    assert cli.main(["load-db"]) == 0
+    assert seen["url"] == "postgresql://from-dotenv.invalid/x"
