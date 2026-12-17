@@ -90,7 +90,7 @@ def _example(item: dict[str, Any]) -> dict[str, Any]:
             "source_ids": item["source_ids"],
             "facts": item["facts"],
         },
-        "metadata": {"id": item["id"], "slice": item["slice"]},
+        "metadata": {"id": item["id"], "slice": item["slice"], "kind": item.get("kind", "direct")},
     }
 
 

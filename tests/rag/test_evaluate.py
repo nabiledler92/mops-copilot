@@ -109,3 +109,28 @@ def test_facts_recall_scores_the_share_of_facts_found() -> None:
 
 def test_facts_recall_skips_questions_without_facts() -> None:
     assert ev.facts_recall({"answer": "Within one business day."}, {"facts": {}}) == {"results": []}
+
+
+IDK_REF = {"answer": "I don't know based on the available documents.", "source_ids": []}
+
+
+@pytest.mark.parametrize(
+    ("abstained", "ref", "score", "comment"),
+    [
+        (True, IDK_REF, 1, "abstained correctly"),
+        (False, IDK_REF, 0, "answered when it should abstain"),
+        (False, {"answer": "Within one business day."}, 1, "answered correctly"),
+        (True, {"answer": "Within one business day."}, 0, "abstained wrongly"),
+    ],
+)
+def test_abstention(abstained: bool, ref: dict[str, object], score: int, comment: str) -> None:
+    result = ev.abstention({"abstained": abstained}, ref)
+    assert result == {"key": "abstention", "score": score, "comment": comment}
+
+
+@pytest.mark.parametrize(
+    "evaluator", [ev.retrieval_hit, ev.retrieval_recall, ev.citation_hit, ev.citation_precision]
+)
+def test_source_scores_skip_questions_without_sources(evaluator: ev.Evaluator) -> None:
+    out = _out(["brief_c05"], ["brief_c05"])
+    assert evaluator(out, IDK_REF) == {"results": []}

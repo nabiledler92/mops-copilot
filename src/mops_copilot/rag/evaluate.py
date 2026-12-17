@@ -15,43 +15,73 @@ from typing import Any
 from mops_copilot.synth.publish import EVAL_DATASET
 
 Outputs = dict[str, Any]
+Evaluator = Callable[..., dict[str, Any]]
 
 
 def _sources(reference_outputs: Outputs) -> set[str]:
     return set(reference_outputs.get("source_ids", []))
 
 
+# Returned for questions no doc answers: retrieval and citation scores mean nothing there,
+# so they get no score instead of a 0 that would drag the average down.
+NO_SCORE: dict[str, Any] = {"results": []}
+
+
 def retrieval_hit(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]:
     """1 if any retrieved chunk came from a reference source doc."""
+    sources = _sources(reference_outputs)
+    if not sources:
+        return NO_SCORE
     retrieved = {h["doc_id"] for h in outputs.get("hits", [])}
-    return {"key": "retrieval_hit", "score": int(bool(retrieved & _sources(reference_outputs)))}
+    return {"key": "retrieval_hit", "score": int(bool(retrieved & sources))}
 
 
 def retrieval_recall(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]:
     """Share of the reference source docs found among the retrieved chunks."""
     sources = _sources(reference_outputs)
+    if not sources:
+        return NO_SCORE
     retrieved = {h["doc_id"] for h in outputs.get("hits", [])}
-    score = len(retrieved & sources) / len(sources) if sources else 0.0
-    return {"key": "retrieval_recall", "score": score}
+    return {"key": "retrieval_recall", "score": len(retrieved & sources) / len(sources)}
 
 
 def citation_hit(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]:
     """1 if the answer cites at least one reference source doc."""
+    sources = _sources(reference_outputs)
+    if not sources:
+        return NO_SCORE
     cited = set(outputs.get("citations", []))
-    return {"key": "citation_hit", "score": int(bool(cited & _sources(reference_outputs)))}
+    return {"key": "citation_hit", "score": int(bool(cited & sources))}
 
 
 def citation_precision(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]:
     """Share of cited docs that are reference sources. No citations scores 0."""
+    sources = _sources(reference_outputs)
+    if not sources:
+        return NO_SCORE
     cited = set(outputs.get("citations", []))
-    score = len(cited & _sources(reference_outputs)) / len(cited) if cited else 0.0
+    score = len(cited & sources) / len(cited) if cited else 0.0
     return {"key": "citation_precision", "score": score}
 
 
 def answered(outputs: Outputs) -> dict[str, Any]:
-    """1 if the copilot answered rather than saying it doesn't know. Every question
-    in eval set v0 has an answer, so this should be 1."""
+    """1 if the copilot answered rather than saying it doesn't know."""
     return {"key": "answered", "score": int(not outputs.get("abstained", False))}
+
+
+def _should_abstain(reference_outputs: Outputs) -> bool:
+    return str(reference_outputs.get("answer", "")).startswith("I don't know")
+
+
+def abstention(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]:
+    """1 if the copilot said it doesn't know exactly when no doc answers the question."""
+    expected = _should_abstain(reference_outputs)
+    got = bool(outputs.get("abstained", False))
+    if got == expected:
+        comment = "abstained correctly" if expected else "answered correctly"
+    else:
+        comment = "answered when it should abstain" if expected else "abstained wrongly"
+    return {"key": "abstention", "score": int(got == expected), "comment": comment}
 
 
 # A number in an answer: "$3,547,500", "27.3%", "3.15x", "$12k", "3.5 million".
@@ -108,12 +138,13 @@ def facts_recall(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]
     }
 
 
-EVALUATORS: list[Callable[..., dict[str, Any]]] = [
+EVALUATORS: list[Evaluator] = [
     retrieval_hit,
     retrieval_recall,
     citation_hit,
     citation_precision,
     answered,
+    abstention,
     facts_recall,
 ]
 
@@ -124,7 +155,7 @@ def run_eval(
     experiment_prefix: str,
     metadata: dict[str, Any],
     dataset_name: str = EVAL_DATASET,
-    extra_evaluators: list[Callable[..., dict[str, Any]]] | None = None,
+    extra_evaluators: list[Evaluator] | None = None,
 ) -> tuple[str, str]:
     """Run the slice; return a one-line summary and the experiment name."""
     from langsmith import Client

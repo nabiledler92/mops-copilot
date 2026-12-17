@@ -2,8 +2,14 @@
 answer depends on, all computed from the generated world.
 
 Each item:
-    id, slice (docs | data | mixed), question, reference_answer,
+    id, slice (docs | data | mixed), kind, question, reference_answer,
     source_ids (doc IDs, or "table:<name>" for tables), facts (numbers to check).
+
+``kind`` says what a docs question tests:
+    direct       worded much like the doc that answers it
+    paraphrase   worded differently from the doc, so keyword overlap is low
+    multi_doc    needs facts from two docs
+    unanswerable no doc answers it; the reference answer is IDK
 """
 
 from __future__ import annotations
@@ -18,6 +24,8 @@ from mops_copilot.synth.world import World
 
 Item = dict[str, Any]
 T = "table:"
+# Must match the copilot's abstain answer (mops_copilot.rag.graph.IDK).
+IDK = "I don't know based on the available documents."
 
 
 def _item(
@@ -27,10 +35,12 @@ def _item(
     answer: str,
     sources: list[str],
     facts: dict[str, Any] | None = None,
+    kind: str = "direct",
 ) -> Item:
     return {
         "id": iid,
         "slice": slc,
+        "kind": kind,
         "question": question,
         "reference_answer": answer,
         "source_ids": sources,
@@ -167,6 +177,175 @@ def docs_slice(w: World) -> list[Item]:
             "matched to clicks with certainty; reports covering July should note the "
             "incident instead.",
             ["pm_utm_incident"],
+        ),
+    ]
+
+
+def hard_docs_slice(w: World) -> list[Item]:
+    """Harder docs questions, so retrieval and prompt changes can show a difference."""
+    jun, sep = m.webinar_stats(w, "C07"), m.webinar_stats(w, "C06")
+    partner = m.paid_cpl(w, date(2026, 7, 1), date(2026, 8, 31), ["C09"])
+    s01 = m.sequence_stats(w, "S01", date(2026, 7, 1), date(2026, 8, 30))
+    s02 = m.sequence_stats(w, "S02", date(2026, 7, 1), date(2026, 8, 30))
+    sep_cpl = m.monthly_paid_cpl(w, 9)
+    oct_cpl = m.monthly_paid_cpl(w, 10, until=date(2026, 10, 26))
+    p, md, no = "paraphrase", "multi_doc", "unanswerable"
+    return [
+        # Worded away from the doc's own terms.
+        _item(
+            "d15",
+            "docs",
+            "What's the most we want to pay for a lead from ads shown when people search "
+            "for our company by name?",
+            "The Google Search - Brand brief (C03) sets a target cost per lead of $40.",
+            ["brief_c03"],
+            {"target_cpl_usd": 40},
+            kind=p,
+        ),
+        _item(
+            "d16",
+            "docs",
+            "Who looks after the cold email cadences the SDRs send?",
+            "Arjun Mehta owns the outbound sequence playbook; sequences run in Apollo.",
+            ["pb_outreach"],
+            {"owner": "Arjun Mehta"},
+            kind=p,
+        ),
+        _item(
+            "d17",
+            "docs",
+            "A university student filled in our demo form. What status should that lead get?",
+            "Disqualified: students, competitors, consultants and companies outside the "
+            "profile are disqualified.",
+            ["pb_lead_lifecycle"],
+            {"status": "disqualified"},
+            kind=p,
+        ),
+        _item(
+            "d18",
+            "docs",
+            "When do we swap out the ads we show to people who already visited the site?",
+            "The LinkedIn Retargeting creative is refreshed when frequency passes 8 per "
+            "member per month.",
+            ["brief_c02"],
+            {"frequency_limit": 8},
+            kind=p,
+        ),
+        _item(
+            "d19",
+            "docs",
+            "How do we work out the return we get on ad dollars?",
+            "ROAS is the value of won deals whose source campaign is a paid campaign, "
+            "divided by that campaign's spend over the same period.",
+            ["pb_metrics_glossary"],
+            kind=p,
+        ),
+        _item(
+            "d20",
+            "docs",
+            "Why did so few people show up live to the beginner data session?",
+            f"Only one reminder email was sent, the day before, so attendance at Marketing "
+            f"Data 101 was {jun.attendance_rate}%. The beginner topic also drew a broad "
+            f"audience with few ops leaders.",
+            ["pm_webinar_jun"],
+            {"attendance_pct": jun.attendance_rate},
+            kind=p,
+        ),
+        # Need facts from two docs.
+        _item(
+            "d21",
+            "docs",
+            "Did the June and September webinars hit their registration goals?",
+            f"June's Marketing Data 101 missed: {jun.registrations} registrations against a "
+            f"goal of 300. September's Fixing Pipeline Attribution beat it: "
+            f"{sep.registrations} against a goal of 350.",
+            ["pm_webinar_jun", "pm_webinar_sep"],
+            {"jun_registrations": jun.registrations, "sep_registrations": sep.registrations},
+            kind=md,
+        ),
+        _item(
+            "d22",
+            "docs",
+            "Did the Brightlane partnership beat its target cost per lead?",
+            f"Yes. The target CPL was $175 and it delivered {partner.leads} leads for "
+            f"$12,000, a CPL of {m.money(partner.cpl)}.",
+            ["brief_c09", "mtg_2026_08_31"],
+            {"target_cpl_usd": 175, "cpl_usd": partner.cpl},
+            kind=md,
+        ),
+        _item(
+            "d23",
+            "docs",
+            "Which outbound sequence is winning the A/B test on its success metric?",
+            f"S02, the short 4-step sequence. Reply rate is the success metric, and at the "
+            f"eight-week review S02 had {s02.reply_rate}% against {s01.reply_rate}% for S01.",
+            ["pb_outreach", "mtg_2026_08_31"],
+            {"s02_reply_pct": s02.reply_rate, "s01_reply_pct": s01.reply_rate},
+            kind=md,
+        ),
+        _item(
+            "d24",
+            "docs",
+            "How did cost per registration for the September webinar compare with June's?",
+            f"It fell from {m.money2(jun.cost_per_registration)} in June to "
+            f"{m.money2(sep.cost_per_registration)} in September.",
+            ["pm_webinar_jun", "pm_webinar_sep"],
+            {
+                "jun_cost_per_registration": jun.cost_per_registration,
+                "sep_cost_per_registration": sep.cost_per_registration,
+            },
+            kind=md,
+        ),
+        _item(
+            "d25",
+            "docs",
+            "What daily budget did LinkedIn Prospecting start with, and what did it go to "
+            "in October?",
+            "It started at $600/day and went to $1,000/day on 6 October, when the "
+            "Retargeting budget moved into it.",
+            ["brief_c01", "mtg_2026_10_06"],
+            {"start_daily_usd": 600, "october_daily_usd": 1000},
+            kind=md,
+        ),
+        _item(
+            "d26",
+            "docs",
+            "Why was LinkedIn Retargeting paused, and what happened to blended CPL after?",
+            f"The refreshed creative was rejected in LinkedIn's ad review and the old "
+            f"creative was past the frequency limit, so it was paused on 6 October. Blended "
+            f"paid CPL rose from {m.money(sep_cpl.cpl)} in September to "
+            f"{m.money(oct_cpl.cpl)} for 1-26 October.",
+            ["mtg_2026_10_06", "mtg_2026_10_27"],
+            {"sep_cpl_usd": sep_cpl.cpl, "oct_cpl_usd": oct_cpl.cpl},
+            kind=md,
+        ),
+        # No doc answers these: the copilot should say it doesn't know.
+        _item(
+            "d27",
+            "docs",
+            "What budget did we set for trade shows in 2027?",
+            IDK,
+            [],
+            kind=no,
+        ),
+        _item(
+            "d28", "docs", "What was the cost per lead of our TikTok campaign?", IDK, [], kind=no
+        ),
+        _item(
+            "d29",
+            "docs",
+            "Which agency designed the co-branded guide with Brightlane, and what did it charge?",
+            IDK,
+            [],
+            kind=no,
+        ),
+        _item(
+            "d30",
+            "docs",
+            "What is our customer churn rate?",
+            IDK,
+            [],
+            kind=no,
         ),
     ]
 
@@ -588,4 +767,4 @@ def mixed_slice(w: World) -> list[Item]:
 
 
 def build_evalset(w: World) -> list[Item]:
-    return docs_slice(w) + data_slice(w) + mixed_slice(w)
+    return docs_slice(w) + hard_docs_slice(w) + data_slice(w) + mixed_slice(w)
