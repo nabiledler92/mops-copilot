@@ -16,10 +16,6 @@ from mops_copilot.rag.embed import HashEmbedder
 from mops_copilot.rag.models import Chunk, Document
 from mops_copilot.rag.retriever import PgRetriever, cosine_top_k
 
-pytestmark = pytest.mark.xfail(
-    raises=NotImplementedError, reason="the retriever is yours to write", strict=False
-)
-
 
 def chunk(cid: str) -> Chunk:
     return Chunk(cid, cid.split("#")[0], 0, f"text of {cid}")
