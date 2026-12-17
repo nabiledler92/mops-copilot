@@ -15,10 +15,6 @@ import pytest
 from mops_copilot.rag.chunker import chunk_document
 from mops_copilot.rag.models import Document
 
-pytestmark = pytest.mark.xfail(
-    raises=NotImplementedError, reason="chunk_document is yours to write", strict=False
-)
-
 
 def doc(body: str, doc_id: str = "d1") -> Document:
     return Document(doc_id, "Title", "playbook", body)

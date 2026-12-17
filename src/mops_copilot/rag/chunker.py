@@ -92,26 +92,60 @@ def chunk_document(
     if text:
         sections.append((heading, text))
 
-    # Step 2: pack neighbouring sections together while they fit in max_chars.
-    # Each piece is (heading where the piece starts, text).
-    pieces: list[tuple[str | None, str]] = []
-    buf = ""  # text of the piece being built
-    buf_heading: str | None = None  # heading at the start of that piece
+        # Step 3: split one piece of text that is too long.
 
+    def split_long(text: str) -> list[str]:
+        """Return pieces of at most max_chars: split by paragraphs, then lines,
+        and only cut by characters when a single line is too long."""
+        if len(text) <= max_chars:
+            return [text]
+
+        for sep in ("\n\n", "\n"):
+            parts = [p for p in text.split(sep) if p.strip()]
+            if len(parts) > 1:
+                out: list[str] = []
+                acc = ""
+                for part in parts:
+                    for piece in split_long(part):
+                        candidate = acc + sep + piece if acc else piece
+                        if len(candidate) <= max_chars:
+                            acc = candidate
+                        else:
+                            if acc:
+                                out.append(acc)
+                            acc = piece
+                if acc:
+                    out.append(acc)
+                return out
+
+        cuts: list[str] = []
+        start = 0
+        while start < len(text):
+            end = min(start + max_chars, len(text))
+            cuts.append(text[start:end])
+            if end == len(text):
+                break
+            start = end - overlap
+        return cuts
+
+    # Step 2: pack neighbouring sections (or pieces of long ones) while they fit.
+    pieces: list[tuple[str | None, str]] = []
+    buf = ""
+    buf_heading: str | None = None
     for sec_heading, sec_text in sections:
-        if len(sec_text) > max_chars:
-            # Step 3 will split long sections; until then these tests stay xfail.
-            raise NotImplementedError("splitting long sections not written yet")
-        candidate = buf + "\n\n" + sec_text if buf else sec_text
-        if len(candidate) <= max_chars:
-            if not buf:
-                buf_heading = sec_heading  # this section starts the piece
-            buf = candidate
-        else:
-            pieces.append((buf_heading, buf))  # piece is full: save it
-            buf, buf_heading = sec_text, sec_heading  # and start a new one
+        for part in split_long(sec_text):
+            candidate = buf + "\n\n" + part if buf else part
+            if len(candidate) <= max_chars:
+                if not buf:
+                    buf_heading = sec_heading
+                buf = candidate
+            else:
+                pieces.append((buf_heading, buf))
+                buf, buf_heading = part, sec_heading
     if buf:
-        pieces.append((buf_heading, buf))  # save the last piece
+        pieces.append((buf_heading, buf))
+
+    pieces = [(sec, text.strip()) for sec, text in pieces if text.strip()]
 
     # Step 4: number the pieces and turn them into chunks.
     return [
