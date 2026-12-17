@@ -1,4 +1,4 @@
-"""YOURS TO WRITE: find the chunks closest to a question.
+"""Find the chunks closest to a question.
 
 Two pieces, both checked by ``tests/rag/test_retriever.py``:
 

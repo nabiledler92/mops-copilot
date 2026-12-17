@@ -1,8 +1,8 @@
-"""YOURS TO WRITE: split a document into chunks for embedding.
+"""Split a document into chunks for embedding.
 
-The full spec is in ``specs/phase2_rag.md``; the tests in ``tests/rag/test_chunker.py``
-check it. Until you write it, those tests show as xfail and ``mops-rag ingest`` stops
-with NotImplementedError.
+Sections (a heading plus its text) are kept whole when they fit, and small ones are
+packed together. A section that is too long is cut into overlapping windows. The spec
+is in ``specs/phase2_rag.md``; ``tests/rag/test_chunker.py`` checks it.
 """
 
 from __future__ import annotations
@@ -51,24 +51,6 @@ def chunk_document(
     if not body:
         return []
 
-    if len(body) <= max_chars:
-        section = None
-        for line in body.splitlines():
-            if line.startswith("#"):
-                section = line.lstrip("#").strip()
-                break
-        return [
-            Chunk(
-                f"{doc.doc_id}#000",  # chunk_id
-                doc.doc_id,  # doc_id
-                0,  # index
-                body,  # text
-                doc.title,  # title
-                doc.doc_type,  # doc_type
-                section,  # section
-            )
-        ]
-
     # Step 1: break the body into sections at heading lines.
     # Each section is (heading text or None, section text).
     sections: list[tuple[str | None, str]] = []
@@ -92,56 +74,58 @@ def chunk_document(
     if text:
         sections.append((heading, text))
 
-        # Step 3: split one piece of text that is too long.
+    # A body that fits is one chunk. Its section is the heading it starts with, if any.
+    if len(body) <= max_chars:
+        return [
+            Chunk(f"{doc.doc_id}#000", doc.doc_id, 0, body, doc.title, doc.doc_type, sections[0][0])
+        ]
 
+    # Step 2: cut one section that is too long into overlapping windows.
     def split_long(text: str) -> list[str]:
-        """Return pieces of at most max_chars: split by paragraphs, then lines,
-        and only cut by characters when a single line is too long."""
-        if len(text) <= max_chars:
-            return [text]
-
-        for sep in ("\n\n", "\n"):
-            parts = [p for p in text.split(sep) if p.strip()]
-            if len(parts) > 1:
-                out: list[str] = []
-                acc = ""
-                for part in parts:
-                    for piece in split_long(part):
-                        candidate = acc + sep + piece if acc else piece
-                        if len(candidate) <= max_chars:
-                            acc = candidate
-                        else:
-                            if acc:
-                                out.append(acc)
-                            acc = piece
-                if acc:
-                    out.append(acc)
-                return out
-
-        cuts: list[str] = []
+        """Return windows of at most max_chars. Each window ends at the last paragraph
+        break that fits, else the last line break, else exactly at max_chars. The next
+        window starts ``overlap`` characters before that end, moved forward to the
+        start of a word (keeping at least overlap // 2 characters)."""
+        windows: list[str] = []
         start = 0
-        while start < len(text):
-            end = min(start + max_chars, len(text))
-            cuts.append(text[start:end])
-            if end == len(text):
-                break
+        while len(text) - start > max_chars:
+            limit = start + max_chars
+            end = limit  # mid-line cut, used only if no break fits
+            for sep in ("\n\n", "\n"):
+                # Search after start + overlap so the next window always moves forward.
+                cut = text.rfind(sep, start + overlap + 1, limit)
+                if cut != -1:
+                    end = cut
+                    break
+            windows.append(text[start:end])
             start = end - overlap
-        return cuts
+            if not text[start - 1].isspace():  # we landed inside a word
+                for i in range(start, end - overlap // 2):
+                    if text[i].isspace():
+                        start = i + 1
+                        break
+        windows.append(text[start:])
+        return windows
 
-    # Step 2: pack neighbouring sections (or pieces of long ones) while they fit.
+    # Step 3: pack neighbouring sections that fit; long sections get their own windows.
     pieces: list[tuple[str | None, str]] = []
     buf = ""
     buf_heading: str | None = None
     for sec_heading, sec_text in sections:
-        for part in split_long(sec_text):
-            candidate = buf + "\n\n" + part if buf else part
-            if len(candidate) <= max_chars:
-                if not buf:
-                    buf_heading = sec_heading
-                buf = candidate
-            else:
+        if len(sec_text) > max_chars:
+            if buf:
                 pieces.append((buf_heading, buf))
-                buf, buf_heading = part, sec_heading
+                buf = ""
+            pieces.extend((sec_heading, w) for w in split_long(sec_text))
+            continue
+        candidate = buf + "\n\n" + sec_text if buf else sec_text
+        if len(candidate) <= max_chars:
+            if not buf:
+                buf_heading = sec_heading
+            buf = candidate
+        else:
+            pieces.append((buf_heading, buf))
+            buf, buf_heading = sec_text, sec_heading
     if buf:
         pieces.append((buf_heading, buf))
 
