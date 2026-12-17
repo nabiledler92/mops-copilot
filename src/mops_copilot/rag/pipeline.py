@@ -29,4 +29,5 @@ def build_pipeline(rag: RagSettings | None = None, embedder: Embedder | None = N
     embedder = embedder or make_embedder(rag.embedder, rag.embed_model)
     retriever = PgRetriever(store.connect(database_url()), embedder)
     call = make_claude_call(settings.anthropic_model, settings.max_tokens, system=RAG_SYSTEM_PROMPT)
-    return build_rag_graph(retriever.search, call, top_k=rag.top_k, min_score=rag.min_score)
+    retrieve = retriever.hybrid_search if rag.hybrid else retriever.search
+    return build_rag_graph(retrieve, call, top_k=rag.top_k, min_score=rag.min_score)

@@ -7,6 +7,13 @@ Two pieces, both checked by ``tests/rag/test_retriever.py``:
   interview.
 - ``PgRetriever.search``: the same ranking done by pgvector in Postgres.
 
+Phase 3 adds hybrid search (``specs/phase3_hybrid.md``), checked by
+``tests/rag/test_hybrid.py``:
+
+- ``reciprocal_rank_fusion``: merge several rankings into one. Pure Python.
+- ``PgRetriever.keyword_search``: Postgres full-text search over the chunk text.
+- ``PgRetriever.hybrid_search``: vector and keyword rankings, fused.
+
 The full spec is in ``specs/phase2_rag.md``.
 """
 
@@ -62,6 +69,24 @@ def cosine_top_k(
 
     hits.sort(key=lambda h: (-h.score, h.chunk.chunk_id))
     return hits[:k]
+
+
+def reciprocal_rank_fusion(
+    rankings: Sequence[Sequence[str]], k: int = 60
+) -> list[tuple[str, float]]:
+    """Merge rankings of chunk IDs (best first) into one, by reciprocal rank fusion.
+
+    Contract:
+
+    1. An ID at 1-based position ``r`` in a ranking adds ``1 / (k + r)`` to its score.
+    2. An ID in several rankings gets the sum. An ID repeated inside one ranking
+       counts once, at its first (best) position.
+    3. The result is ``(chunk_id, score)`` pairs, highest score first; equal scores
+       are ordered by ``chunk_id`` ascending.
+    4. No rankings, or only empty ones, give ``[]``.
+    5. ``k < 0`` raises ``ValueError``.
+    """
+    raise NotImplementedError
 
 
 class PgRetriever:
@@ -120,3 +145,35 @@ class PgRetriever:
             )
             for row in rows
         ]
+
+    def keyword_search(self, query: str, k: int) -> list[Hit]:
+        """Return up to ``k`` chunks that share words with ``query``, by full-text search.
+
+        Contract:
+
+        1. Only rows whose ``embedding_model`` equals ``self.embedder.name`` count.
+        2. A chunk matches when its text contains ANY word of the query, after Postgres's
+           English stemming and stop-word removal ("reminders" matches "reminder";
+           "what", "is" and "the" match nothing). A query of only stop words gives ``[]``.
+        3. Matches are ordered by ``ts_rank_cd`` of the chunk text against the query,
+           highest first, then ``chunk_id`` ascending.
+        4. ``score`` is still cosine similarity to the query, as in ``search``, NOT the
+           text rank, so ``min_score`` means the same thing in hybrid mode.
+        5. ``k <= 0`` gives ``[]`` without querying the database.
+        6. Pass the query text and vector as query parameters, never pasted into the SQL.
+        """
+        raise NotImplementedError
+
+    def hybrid_search(self, query: str, k: int, candidates: int = 20) -> list[Hit]:
+        """Fuse the vector and keyword rankings and return the best ``k`` chunks.
+
+        Contract:
+
+        1. Take the top ``candidates`` from ``self.search`` and from
+           ``self.keyword_search``, and fuse their chunk IDs with
+           ``reciprocal_rank_fusion`` (default ``k=60``), vector ranking first.
+        2. Return the first ``k`` fused chunks as the ``Hit`` objects those searches
+           returned (so ``score`` is cosine similarity), in fused order.
+        3. ``k <= 0`` gives ``[]`` without searching.
+        """
+        raise NotImplementedError
