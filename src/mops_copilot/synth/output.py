@@ -7,7 +7,7 @@ import csv
 import hashlib
 import json
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from mops_copilot.synth import catalog as cat
@@ -59,6 +59,12 @@ def write_jsonl(path: Path, items: list[dict[str, Any]]) -> None:
             f.write(json.dumps(it, ensure_ascii=False, sort_keys=True, default=_cell) + "\n")
 
 
+def manifest_key(path: PurePath, root: PurePath) -> str:
+    """The path relative to the output folder, always with forward slashes, so the
+    manifest is the same on Windows and Linux."""
+    return path.relative_to(root).as_posix()
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -87,7 +93,7 @@ def write_world(
         "rows": {n: len(w.tables[n]) for n in TABLES if n != "docs"}
         | {"docs": len(docs)}
         | {f"truth/{n}": len(w.truth[n]) for n in TRUTH_TABLES},
-        "sha256": {str(p.relative_to(out)): sha256(p) for p in files},
+        "sha256": {manifest_key(p, out): sha256(p) for p in files},
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest

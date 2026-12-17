@@ -224,3 +224,12 @@ def test_cli_reads_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr("mops_copilot.synth.publish.load_db", fake_load_db)
     assert cli.main(["load-db"]) == 0
     assert seen["url"] == "postgresql://from-dotenv.invalid/x"
+
+
+def test_manifest_keys_use_forward_slashes_on_windows_too() -> None:
+    from pathlib import PureWindowsPath
+
+    from mops_copilot.synth.output import manifest_key
+
+    root = PureWindowsPath(r"C:\data\generated")
+    assert manifest_key(root / "tables" / "leads.csv", root) == "tables/leads.csv"
