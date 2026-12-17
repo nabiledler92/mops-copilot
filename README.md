@@ -9,6 +9,10 @@ All data is public or synthetic.
 
 ## Status
 
+**Phase 2: RAG version 1** (in progress). The pipeline around retrieval is built; the
+chunker and retriever are being written by hand against the spec in
+[`specs/phase2_rag.md`](specs/phase2_rag.md).
+
 **Phase 1: a synthetic marketing world and the first eval set.** A seeded generator builds a
 made-up B2B company (Halvard Analytics) with ad spend, web sessions, leads, Apollo-style
 outreach, Pipedrive-style deals, and 25 team documents whose numbers match the tables. Five
@@ -18,8 +22,8 @@ docs-only, data-only and mixed questions.
 | Phase | What | Status |
 |---|---|---|
 | 0 | Foundations: repo, CI, secrets scanning, first trace | done |
-| 1 | Synthetic marketing world and eval set v0 | in progress |
-| 2 | RAG v1 | |
+| 1 | Synthetic marketing world and eval set v0 | done |
+| 2 | RAG v1 | in progress |
 | 3 | Evals that drive the changes | |
 | 4 | Agent and tools (text-to-SQL, CRM mocks) | |
 | 5 | Guardrails | |
@@ -40,6 +44,21 @@ uv run mops-ask "What is a good cost per lead for B2B SaaS webinars?"
 
 Then open the `mops-copilot-dev` project in LangSmith to see the trace: the graph run, the
 `answer` node and the Claude call, with tokens and latency.
+
+## Ask the docs (phase 2)
+
+```bash
+uv sync --all-extras            # adds local Hugging Face embeddings and Streamlit
+uv run mops-rag ingest              # chunk + embed the 25 docs into pgvector (mops.doc_chunks)
+uv run mops-rag ask "Why was the Meta lookalike test stopped early?" --sources
+uv run streamlit run app/streamlit_app.py
+uv run mops-rag eval --slice docs   # baseline experiment in LangSmith
+```
+
+Each question is a LangSmith trace with a `retrieve` step (chunks and scores) and a
+`generate` step (prompt, Claude call, answer). Answers cite doc IDs such as
+`[pb_webinar]`, and say "I don't know" when nothing relevant is retrieved. See
+[`specs/phase2_rag.md`](specs/phase2_rag.md) for the design and the eval scores.
 
 ## The synthetic world (phase 1)
 
