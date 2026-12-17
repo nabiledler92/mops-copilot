@@ -6,7 +6,9 @@ judge for correctness and groundedness.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 from mops_copilot.synth.publish import EVAL_DATASET
@@ -51,7 +53,68 @@ def answered(outputs: Outputs) -> dict[str, Any]:
     return {"key": "answered", "score": int(not outputs.get("abstained", False))}
 
 
-EVALUATORS = [retrieval_hit, retrieval_recall, citation_hit, citation_precision, answered]
+# A number in an answer: "$3,547,500", "27.3%", "3.15x", "$12k", "3.5 million".
+# The lookbehind skips digits inside IDs such as C01 or pb_webinar_2.
+_NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?:\s*(million|thousand)\b|([kKmM])\b)?")
+_SCALE = {"million": 1e6, "m": 1e6, "thousand": 1e3, "k": 1e3}
+
+
+def _numbers_in(text: str) -> list[tuple[float, float]]:
+    """Each number in ``text`` as (value, tolerance), tolerance from how it is rounded."""
+    found = []
+    for raw, word, letter in _NUMBER.findall(text):
+        digits = raw.replace(",", "")
+        decimals = len(digits.split(".")[1]) if "." in digits else 0
+        scale = _SCALE.get((word or letter).lower(), 1.0)
+        found.append((float(digits) * scale, 0.5 * 10**-decimals * scale))
+    return found
+
+
+def fact_found(answer: str, value: Any) -> bool:
+    """Whether ``answer`` states ``value``, allowing the rounding a person would use.
+
+    Numbers match when the answer's figure rounds to the fact at the answer's own
+    precision ($316 for 316.09, $3.5 million for 3,547,500). Dates (YYYY-MM-DD) match
+    as "6 October" or "October 6". Other text matches case-insensitively.
+    """
+    if isinstance(value, bool):
+        return str(value).lower() in answer.lower()
+    if isinstance(value, int | float):
+        return any(abs(n - value) <= tol + 1e-9 for n, tol in _numbers_in(answer))
+    text = str(value)
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        d = date.fromisoformat(text)
+        month = d.strftime("%B")
+        pattern = rf"\b{d.day}\s+{month}\b|\b{month}\s+{d.day}\b|{text}"
+        return re.search(pattern, answer, re.IGNORECASE) is not None
+    return text.lower() in answer.lower()
+
+
+def facts_recall(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]:
+    """Share of the reference facts stated in the answer.
+
+    Questions without facts return no score at all, so they do not count as perfect.
+    """
+    facts = reference_outputs.get("facts") or {}
+    if not facts:
+        return {"results": []}
+    answer = outputs.get("answer", "")
+    missing = [key for key, value in facts.items() if not fact_found(answer, value)]
+    return {
+        "key": "facts_recall",
+        "score": (len(facts) - len(missing)) / len(facts),
+        "comment": "missing: " + ", ".join(missing) if missing else "all facts found",
+    }
+
+
+EVALUATORS = [
+    retrieval_hit,
+    retrieval_recall,
+    citation_hit,
+    citation_precision,
+    answered,
+    facts_recall,
+]
 
 
 def run_eval(

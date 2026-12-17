@@ -38,7 +38,17 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("upload-evals", help="Upload the eval set as a LangSmith dataset.")
     ev.add_argument("--file", type=Path, default=DEFAULT_EVALS)
     ev.add_argument("--dataset", default="mops-copilot-eval-v0")
-    ev.add_argument("--replace", action="store_true")
+    mode = ev.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--sync",
+        action="store_true",
+        help="update the existing dataset in place, matched by id (keeps experiments)",
+    )
+    mode.add_argument(
+        "--replace",
+        action="store_true",
+        help="delete and recreate the dataset (deletes every experiment on it)",
+    )
 
     args = parser.parse_args(argv)
     load_dotenv(find_dotenv(usecwd=True))
@@ -62,9 +72,12 @@ def main(argv: list[str] | None = None) -> int:
 
         print(publish_hf(args.data, args.repo))
     elif args.command == "upload-evals":
-        from mops_copilot.synth.publish import upload_evals
+        from mops_copilot.synth.publish import sync_evals, upload_evals
 
-        print(upload_evals(args.file, args.dataset, args.replace))
+        if args.sync:
+            print(sync_evals(args.file, args.dataset))
+        else:
+            print(upload_evals(args.file, args.dataset, args.replace))
     return 0
 
 

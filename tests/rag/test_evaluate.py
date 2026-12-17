@@ -60,3 +60,52 @@ def test_experiment_scores_reads_project_stats(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("langsmith.Client", FakeClient)
     assert ev.experiment_scores(["rag-v1"]) == {"rag-v1": {"answered": 1.0, "citation_hit": 0.5}}
     assert calls == [{"project_name": "rag-v1", "include_stats": True}]
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [
+        ("CPL was $316 per lead against a $150 target.", 316.09),  # rounded in the answer
+        ("Blended CPL was $94.", 93.65),
+        ("$3,547,500 from 99 won deals.", 3547500.0),
+        ("About $3.5 million in won deals.", 3547500.0),
+        ("A fixed $12,000 fee.", 12000),
+        ("A fixed $12k fee.", 12000),
+        ("Attendance was 27.3%.", 27.3),
+        ("ROAS was about 3.15x.", 3.15),
+        ("Priya Shah owns the most won value.", "Priya Shah"),
+        ("LinkedIn brought the most leads.", "linkedin"),
+        ("They paused it on 6 October.", "2026-10-06"),
+        ("They paused it on October 6, 2026.", "2026-10-06"),
+    ],
+)
+def test_fact_found(answer: str, value: object) -> None:
+    assert ev.fact_found(answer, value)
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [
+        ("The stop rule was $225.", 220),  # a different number is not a match
+        ("Attendance was 27.5%.", 27.3),  # 27.5 is not 27.3 at one decimal
+        ("Campaign C01 ran in April.", 1),  # IDs are not numbers
+        ("$3.5 million in won deals.", 2056000.0),
+        ("Chloe Bennett owns it.", "Priya Shah"),
+        ("They paused it on 16 October.", "2026-10-06"),
+    ],
+)
+def test_fact_not_found(answer: str, value: object) -> None:
+    assert not ev.fact_found(answer, value)
+
+
+def test_facts_recall_scores_the_share_of_facts_found() -> None:
+    ref = {"facts": {"cpl_usd": 316.09, "target_cpl_usd": 150}}
+    out = {"answer": "It ran at $316 per lead [pm_meta_test]."}
+    result = ev.facts_recall(out, ref)
+    assert result["key"] == "facts_recall"
+    assert result["score"] == 0.5
+    assert "target_cpl_usd" in result["comment"]
+
+
+def test_facts_recall_skips_questions_without_facts() -> None:
+    assert ev.facts_recall({"answer": "Within one business day."}, {"facts": {}}) == {"results": []}

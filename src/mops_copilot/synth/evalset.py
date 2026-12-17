@@ -40,7 +40,6 @@ def _item(
 
 def docs_slice(w: World) -> list[Item]:
     meta = m.paid_cpl(w, date(2026, 5, 6), date(2026, 6, 16), ["C05"])
-    bug = m.utm_bug_misattributed(w)
     return [
         _item(
             "d01",
@@ -79,7 +78,7 @@ def docs_slice(w: World) -> list[Item]:
             "UTMs and were recorded as direct. The redirect rule was rolled back on 22 July "
             "and a daily alert was added for paid leads arriving without UTMs.",
             ["pm_utm_incident"],
-            {"misattributed_leads": bug},
+            {},  # the question asks for cause and fix, not the lead count
         ),
         _item(
             "d05",
