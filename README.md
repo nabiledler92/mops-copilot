@@ -68,6 +68,7 @@ uv run mops-data generate          # tables, docs and eval set from seed 42
 uv run mops-data load-db           # into Postgres/Supabase (needs DATABASE_URL)
 uv run mops-data publish-hf        # Hugging Face dataset (needs HF_TOKEN, HF_DATASET_REPO)
 uv run mops-data upload-evals      # LangSmith dataset mops-copilot-eval-v0
+uv run mops-data upload-evals --sync   # after editing the eval set: update in place, keep experiments
 ```
 
 `generate` writes to `data/generated/` (git-ignored, rebuilt from the seed) and

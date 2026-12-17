@@ -9,6 +9,7 @@ import os
 import re
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -233,3 +234,82 @@ def test_manifest_keys_use_forward_slashes_on_windows_too() -> None:
 
     root = PureWindowsPath(r"C:\data\generated")
     assert manifest_key(root / "tables" / "leads.csv", root) == "tables/leads.csv"
+
+
+def test_every_reference_answer_states_its_facts() -> None:
+    """The facts evaluator must give each reference answer full marks."""
+    from mops_copilot.rag.evaluate import facts_recall
+
+    for item in build_evalset(generate(42)):
+        result = facts_recall({"answer": item["reference_answer"]}, {"facts": item["facts"]})
+        assert result.get("score", 1.0) == 1.0, (item["id"], result)
+
+
+def test_sync_evals_updates_changed_and_adds_new(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    from mops_copilot.synth import publish
+
+    items = [
+        {
+            "id": "d01",
+            "slice": "docs",
+            "question": "Q1?",
+            "reference_answer": "A1",
+            "source_ids": ["a"],
+            "facts": {},
+        },
+        {
+            "id": "d02",
+            "slice": "docs",
+            "question": "Q2?",
+            "reference_answer": "A2 new",
+            "source_ids": ["b"],
+            "facts": {},
+        },
+        {
+            "id": "d03",
+            "slice": "docs",
+            "question": "Q3?",
+            "reference_answer": "A3",
+            "source_ids": ["c"],
+            "facts": {},
+        },
+    ]
+    path = tmp_path / "evals.jsonl"
+    path.write_text("".join(json.dumps(it) + "\n" for it in items), encoding="utf-8")
+
+    def stored(item: dict[str, Any], uid: str) -> SimpleNamespace:
+        ex = publish._example(item)
+        return SimpleNamespace(
+            id=uid, inputs=ex["inputs"], outputs=ex["outputs"], metadata=ex["metadata"]
+        )
+
+    old_d02 = {**items[1], "reference_answer": "A2 old"}
+    old_x99 = {**items[0], "id": "x99"}
+    calls: dict[str, list[Any]] = {"update": [], "create": []}
+
+    class FakeClient:
+        def has_dataset(self, **_: Any) -> bool:
+            return True
+
+        def list_examples(self, **_: Any) -> list[SimpleNamespace]:
+            return [stored(items[0], "u1"), stored(old_d02, "u2"), stored(old_x99, "u9")]
+
+        def update_example(self, example_id: str, **kwargs: Any) -> None:
+            calls["update"].append((example_id, kwargs["outputs"]["answer"]))
+
+        def create_examples(self, **kwargs: Any) -> None:
+            calls["create"].extend(ex["metadata"]["id"] for ex in kwargs["examples"])
+
+        def delete_dataset(self, **_: Any) -> None:
+            raise AssertionError("sync must never delete the dataset")
+
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test-not-a-real-key")
+    monkeypatch.setattr("langsmith.Client", FakeClient)
+    report = publish.sync_evals(path, "ds")
+    assert calls == {"update": [("u2", "A2 new")], "create": ["d03"]}
+    assert "1 updated, 1 added, 1 unchanged" in report
+    assert "only in LangSmith (left as is): x99" in report

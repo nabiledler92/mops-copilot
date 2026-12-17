@@ -81,6 +81,66 @@ def read_evals(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def _example(item: dict[str, Any]) -> dict[str, Any]:
+    """One eval item as a LangSmith example (inputs, outputs, metadata)."""
+    return {
+        "inputs": {"question": item["question"]},
+        "outputs": {
+            "answer": item["reference_answer"],
+            "source_ids": item["source_ids"],
+            "facts": item["facts"],
+        },
+        "metadata": {"id": item["id"], "slice": item["slice"]},
+    }
+
+
+def sync_evals(path: Path, dataset_name: str = EVAL_DATASET) -> str:
+    """Update the LangSmith dataset in place to match ``path``, matching examples by ``id``.
+
+    Changed examples are updated and new ones added, so earlier experiments are kept
+    (``--replace`` deletes the dataset and every experiment on it). Examples that are
+    only in LangSmith are listed, not deleted.
+    """
+    from langsmith import Client
+
+    _require("LANGSMITH_API_KEY")
+    wanted = {it["id"]: _example(it) for it in read_evals(path)}
+    client = Client()
+    if not client.has_dataset(dataset_name=dataset_name):
+        raise SystemExit(f"No LangSmith dataset {dataset_name!r}. Run upload-evals without --sync.")
+    existing = {
+        (ex.metadata or {}).get("id"): ex for ex in client.list_examples(dataset_name=dataset_name)
+    }
+    updated, unchanged = [], 0
+    for item_id, want in wanted.items():
+        ex = existing.get(item_id)
+        if ex is None:
+            continue
+        if ex.inputs == want["inputs"] and ex.outputs == want["outputs"]:
+            unchanged += 1
+            continue
+        client.update_example(
+            ex.id, inputs=want["inputs"], outputs=want["outputs"], metadata=want["metadata"]
+        )
+        updated.append(item_id)
+    added = [item_id for item_id in wanted if item_id not in existing]
+    if added:
+        client.create_examples(
+            dataset_name=dataset_name, examples=[wanted[item_id] for item_id in added]
+        )
+    extra = sorted(str(item_id) for item_id in existing if item_id not in wanted)
+    lines = [
+        f"{dataset_name}: {len(updated)} updated, {len(added)} added, {unchanged} unchanged",
+    ]
+    if updated:
+        lines.append("  updated: " + ", ".join(updated))
+    if added:
+        lines.append("  added: " + ", ".join(added))
+    if extra:
+        lines.append("  only in LangSmith (left as is): " + ", ".join(extra))
+    return "\n".join(lines)
+
+
 def upload_evals(path: Path, dataset_name: str = EVAL_DATASET, replace: bool = False) -> str:
     from langsmith import Client
 
@@ -91,7 +151,8 @@ def upload_evals(path: Path, dataset_name: str = EVAL_DATASET, replace: bool = F
         if not replace:
             raise SystemExit(
                 f"LangSmith dataset {dataset_name!r} already exists. "
-                "Pass --replace to delete and recreate it."
+                "Pass --sync to update it in place (keeps experiments), or --replace to "
+                "delete and recreate it (deletes every experiment on it)."
             )
         client.delete_dataset(dataset_name=dataset_name)
     ds = client.create_dataset(
@@ -101,17 +162,6 @@ def upload_evals(path: Path, dataset_name: str = EVAL_DATASET, replace: bool = F
     )
     client.create_examples(
         dataset_id=ds.id,
-        examples=[
-            {
-                "inputs": {"question": it["question"]},
-                "outputs": {
-                    "answer": it["reference_answer"],
-                    "source_ids": it["source_ids"],
-                    "facts": it["facts"],
-                },
-                "metadata": {"id": it["id"], "slice": it["slice"]},
-            }
-            for it in items
-        ],
+        examples=[_example(it) for it in items],
     )
     return f"{dataset_name}: {len(items)} examples"
