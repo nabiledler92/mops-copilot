@@ -148,3 +148,16 @@ def test_chunk_ids_are_unique_across_the_corpus(corpus: list[Document]) -> None:
     ids = [c.chunk_id for d in corpus for c in chunk_document(d)]
     assert len(ids) == len(set(ids))
     assert all(re.fullmatch(r"[a-z0-9_]+#\d{3}", i) for i in ids)
+
+
+def test_default_size_splits_the_metrics_glossary() -> None:
+    """At the default size each metric definition is not buried in one big glossary chunk
+    (the 1200-character default lost the ROAS question in the Phase 3 eval)."""
+    from pathlib import Path
+
+    from mops_copilot.rag.loaders import load_dir
+
+    docs = {d.doc_id: d for d in load_dir(Path("data/generated/docs"))}
+    chunks = chunk_document(docs["pb_metrics_glossary"])
+    assert len(chunks) >= 3
+    assert all(len(c.text) <= 600 for c in chunks)

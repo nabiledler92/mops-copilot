@@ -49,7 +49,7 @@ Then open the `mops-copilot-dev` project in LangSmith to see the trace: the grap
 
 ```bash
 uv sync --all-extras            # adds local Hugging Face embeddings and Streamlit
-uv run mops-rag ingest              # chunk + embed the 25 docs into pgvector (mops.doc_chunks)
+uv run mops-rag ingest              # chunk (600 chars, 100 overlap) + embed the 25 docs into pgvector
 uv run mops-rag ask "Why was the Meta lookalike test stopped early?" --sources
 uv run streamlit run app/streamlit_app.py
 uv run mops-rag eval --slice docs   # experiment in LangSmith, with the LLM judges (--no-judges to skip)
