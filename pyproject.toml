@@ -10,12 +10,22 @@ dependencies = [
     "langgraph>=1.3.4",
     "langsmith>=0.17.0",
     "psycopg[binary]>=3.3.10",
+    "pypdf>=7.4.0",
     "python-dotenv>=1.2.4",
 ]
 
 [project.scripts]
 mops-ask = "mops_copilot.cli:main"
 mops-data = "mops_copilot.synth.cli:main"
+mops-rag = "mops_copilot.rag.cli:main"
+
+[project.optional-dependencies]
+embed = [
+    "sentence-transformers>=6.3.0",
+]
+app = [
+    "streamlit>=1.68.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
@@ -41,9 +51,9 @@ strict = true
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["langgraph.*"]
+module = ["langgraph.*", "sentence_transformers.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -rxX"

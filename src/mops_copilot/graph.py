@@ -25,7 +25,7 @@ class State(TypedDict, total=False):
     answer: str
 
 
-def make_claude_call(model: str, max_tokens: int) -> ModelCall:
+def make_claude_call(model: str, max_tokens: int, system: str = SYSTEM_PROMPT) -> ModelCall:
     """Build a model call backed by the Anthropic SDK, traced by LangSmith."""
     import anthropic
     from langsmith.wrappers import wrap_anthropic
@@ -36,7 +36,7 @@ def make_claude_call(model: str, max_tokens: int) -> ModelCall:
         response = client.beta.messages.create(
             model=model,
             max_tokens=max_tokens,
-            system=SYSTEM_PROMPT,
+            system=system,
             output_config={"effort": "low"},
             # If a safety classifier declines, the API retries on a fallback model.
             betas=["server-side-fallback-2026-07-01"],
