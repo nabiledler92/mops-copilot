@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from dotenv import find_dotenv, load_dotenv
+
 from mops_copilot.synth.docs import build_docs
 from mops_copilot.synth.evalset import build_evalset
 from mops_copilot.synth.output import write_jsonl, write_world
@@ -39,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--replace", action="store_true")
 
     args = parser.parse_args(argv)
+    load_dotenv(find_dotenv(usecwd=True))
     if args.command == "generate":
         world = generate(args.seed)
         docs = build_docs(world)
@@ -51,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "load-db":
         from mops_copilot.synth.publish import load_db
 
+        print("Connecting to DATABASE_URL and loading (one transaction)...", flush=True)
         for table, n in load_db(args.data, include_truth=not args.no_truth).items():
             print(f"  {table}: {n} rows")
     elif args.command == "publish-hf":

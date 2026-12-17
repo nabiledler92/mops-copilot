@@ -37,7 +37,7 @@ def load_db(data_dir: Path, include_truth: bool = True) -> dict[str, int]:
             raise SystemExit(f"Missing {path}. Run `uv run mops-data generate` first.")
 
     counts: dict[str, int] = {}
-    with psycopg.connect(url) as conn, conn.cursor() as cur:
+    with psycopg.connect(url, connect_timeout=20) as conn, conn.cursor() as cur:
         cur.execute(render_sql().encode())
         for schema, name, cols, path in targets:
             cur.execute(f"truncate table {schema}.{name}".encode())
