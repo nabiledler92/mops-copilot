@@ -1,8 +1,8 @@
-"""YOURS TO WRITE: split a document into chunks for embedding.
+"""Split a document into chunks for embedding.
 
-The full spec is in ``specs/phase2_rag.md``; the tests in ``tests/rag/test_chunker.py``
-check it. Until you write it, those tests show as xfail and ``mops-rag ingest`` stops
-with NotImplementedError.
+Sections (a heading plus its text) are kept whole when they fit, and small ones are
+packed together. A section that is too long is cut into overlapping windows. The spec
+is in ``specs/phase2_rag.md``; ``tests/rag/test_chunker.py`` checks it.
 """
 
 from __future__ import annotations
@@ -44,4 +44,95 @@ def chunk_document(
        start (without the ``#`` marks), or ``None``.
     9. The same input always gives the same output.
     """
-    raise NotImplementedError("chunk_document: yours to write, see specs/phase2_rag.md")
+    if overlap < 0 or overlap >= max_chars:
+        raise ValueError("overlap must be >= 0 and < max_chars")
+
+    body = doc.body.strip()
+    if not body:
+        return []
+
+    # Step 1: break the body into sections at heading lines.
+    # Each section is (heading text or None, section text).
+    sections: list[tuple[str | None, str]] = []
+    current: list[str] = []  # lines of the section being built
+    heading: str | None = None  # heading of the section being built
+
+    for line in body.splitlines():
+        if line.startswith("#"):
+            # A new heading: save the section we were building, if it has text.
+            text = "\n".join(current).strip()
+            if text:
+                sections.append((heading, text))
+            # Start the new section with the heading line itself.
+            current = [line]
+            heading = line.lstrip("#").strip()
+        else:
+            current.append(line)
+
+    # The loop ends without seeing another heading, so save the last section.
+    text = "\n".join(current).strip()
+    if text:
+        sections.append((heading, text))
+
+    # A body that fits is one chunk. Its section is the heading it starts with, if any.
+    if len(body) <= max_chars:
+        return [
+            Chunk(f"{doc.doc_id}#000", doc.doc_id, 0, body, doc.title, doc.doc_type, sections[0][0])
+        ]
+
+    # Step 2: cut one section that is too long into overlapping windows.
+    def split_long(text: str) -> list[str]:
+        """Return windows of at most max_chars. Each window ends at the last paragraph
+        break that fits, else the last line break, else exactly at max_chars. The next
+        window starts ``overlap`` characters before that end, moved forward to the
+        start of a word (keeping at least overlap // 2 characters)."""
+        windows: list[str] = []
+        start = 0
+        while len(text) - start > max_chars:
+            limit = start + max_chars
+            end = limit  # mid-line cut, used only if no break fits
+            for sep in ("\n\n", "\n"):
+                # Search after start + overlap so the next window always moves forward.
+                cut = text.rfind(sep, start + overlap + 1, limit)
+                if cut != -1:
+                    end = cut
+                    break
+            windows.append(text[start:end])
+            start = end - overlap
+            if not text[start - 1].isspace():  # we landed inside a word
+                for i in range(start, end - overlap // 2):
+                    if text[i].isspace():
+                        start = i + 1
+                        break
+        windows.append(text[start:])
+        return windows
+
+    # Step 3: pack neighbouring sections that fit; long sections get their own windows.
+    pieces: list[tuple[str | None, str]] = []
+    buf = ""
+    buf_heading: str | None = None
+    for sec_heading, sec_text in sections:
+        if len(sec_text) > max_chars:
+            if buf:
+                pieces.append((buf_heading, buf))
+                buf = ""
+            pieces.extend((sec_heading, w) for w in split_long(sec_text))
+            continue
+        candidate = buf + "\n\n" + sec_text if buf else sec_text
+        if len(candidate) <= max_chars:
+            if not buf:
+                buf_heading = sec_heading
+            buf = candidate
+        else:
+            pieces.append((buf_heading, buf))
+            buf, buf_heading = sec_text, sec_heading
+    if buf:
+        pieces.append((buf_heading, buf))
+
+    pieces = [(sec, text.strip()) for sec, text in pieces if text.strip()]
+
+    # Step 4: number the pieces and turn them into chunks.
+    return [
+        Chunk(f"{doc.doc_id}#{i:03d}", doc.doc_id, i, text, doc.title, doc.doc_type, sec)
+        for i, (sec, text) in enumerate(pieces)
+    ]

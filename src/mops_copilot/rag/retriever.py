@@ -1,4 +1,4 @@
-"""YOURS TO WRITE: find the chunks closest to a question.
+"""Find the chunks closest to a question.
 
 Two pieces, both checked by ``tests/rag/test_retriever.py``:
 
@@ -12,10 +12,12 @@ The full spec is in ``specs/phase2_rag.md``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import psycopg
 
+from mops_copilot.rag import store
 from mops_copilot.rag.embed import Embedder
 from mops_copilot.rag.models import Chunk, Hit
 
@@ -37,7 +39,29 @@ def cosine_top_k(
        them all.
     4. Vectors of different lengths raise ``ValueError``.
     """
-    raise NotImplementedError("cosine_top_k: yours to write, see specs/phase2_rag.md")
+    if k <= 0:
+        return []
+
+    def norm(v: Sequence[float]) -> float:
+        return math.sqrt(sum(x * x for x in v))
+
+    q_norm = norm(query)
+    hits: list[Hit] = []
+    for chunk, vector in candidates:
+        if len(vector) != len(query):
+            raise ValueError(
+                f"{chunk.chunk_id}: vector has {len(vector)} values, query has {len(query)}"
+            )
+        v_norm = norm(vector)
+        if q_norm == 0 or v_norm == 0:
+            score = 0.0
+        else:
+            dot = sum(a * b for a, b in zip(query, vector, strict=True))
+            score = dot / (q_norm * v_norm)
+        hits.append(Hit(chunk, score))
+
+    hits.sort(key=lambda h: (-h.score, h.chunk.chunk_id))
+    return hits[:k]
 
 
 class PgRetriever:
@@ -65,4 +89,34 @@ class PgRetriever:
            turns a list of floats into pgvector's text form), never by pasting it
            into the SQL string.
         """
-        raise NotImplementedError("PgRetriever.search: yours to write, see specs/phase2_rag.md")
+        if k <= 0:
+            return []
+
+        vector = store.to_vector_literal(self.embedder.embed_query(query))
+        rows = self.conn.execute(
+            """
+            select chunk_id, doc_id, chunk_index, title, doc_type, section, text,
+                   1 - (embedding <=> %(vector)s::vector) as score
+            from mops.doc_chunks
+            where embedding_model = %(model)s
+            order by score desc, chunk_id
+            limit %(k)s
+            """,
+            {"vector": vector, "model": self.embedder.name, "k": k},
+        ).fetchall()
+
+        return [
+            Hit(
+                Chunk(
+                    chunk_id=row[0],
+                    doc_id=row[1],
+                    index=row[2],
+                    text=row[6],
+                    title=row[3],
+                    doc_type=row[4],
+                    section=row[5],
+                ),
+                float(row[7]),
+            )
+            for row in rows
+        ]

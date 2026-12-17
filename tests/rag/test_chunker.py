@@ -15,10 +15,6 @@ import pytest
 from mops_copilot.rag.chunker import chunk_document
 from mops_copilot.rag.models import Document
 
-pytestmark = pytest.mark.xfail(
-    raises=NotImplementedError, reason="chunk_document is yours to write", strict=False
-)
-
 
 def doc(body: str, doc_id: str = "d1") -> Document:
     return Document(doc_id, "Title", "playbook", body)
@@ -104,6 +100,16 @@ def test_one_huge_line_is_cut_with_overlap() -> None:
         assert tail in nxt.text, (prev.chunk_id, nxt.chunk_id)
 
 
+def test_paragraph_split_repeats_the_overlap() -> None:
+    paragraphs = [words(f"p{i}x", 18) for i in range(6)]  # ~108 chars each
+    max_chars, overlap = 200, 40
+    chunks = chunk_document(doc("# Big\n" + "\n\n".join(paragraphs)), max_chars, overlap)
+    assert len(chunks) > 1
+    for prev, nxt in itertools.pairwise(chunks):  # 7: same check as the huge-line test
+        tail = prev.text[-(overlap // 2) :].strip()
+        assert tail in nxt.text, (prev.chunk_id, nxt.chunk_id)
+
+
 # 8: ids and metadata
 
 
@@ -118,6 +124,11 @@ def test_ids_and_metadata() -> None:
     }
     assert chunks[0].section is None
     assert chunks[-1].section == "Results"
+
+
+def test_short_doc_with_intro_before_heading_has_no_section() -> None:
+    chunks = chunk_document(doc("Intro line.\n\n# Setup\nSteps here."), max_chars=200)
+    assert chunks[0].section is None
 
 
 def test_real_docs_get_their_heading_as_section(corpus: list[Document]) -> None:
