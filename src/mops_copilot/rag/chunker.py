@@ -9,8 +9,11 @@ from __future__ import annotations
 
 from mops_copilot.rag.models import Chunk, Document
 
-DEFAULT_MAX_CHARS = 1200
-DEFAULT_OVERLAP = 150
+# Chosen by experiment on the 30-question docs slice (Phase 3): 600/100 gave the best
+# retrieval (hit 1.00, recall 0.98) against 1200/150 (0.96, 0.92) and 400/80 (0.92, 0.88).
+# At 1200 the whole metrics glossary was one chunk, so a question about one metric missed it.
+DEFAULT_MAX_CHARS = 600
+DEFAULT_OVERLAP = 100
 
 
 def chunk_document(

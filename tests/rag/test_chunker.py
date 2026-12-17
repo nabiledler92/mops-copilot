@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from pathlib import Path
 
 import pytest
 
@@ -148,3 +149,18 @@ def test_chunk_ids_are_unique_across_the_corpus(corpus: list[Document]) -> None:
     ids = [c.chunk_id for d in corpus for c in chunk_document(d)]
     assert len(ids) == len(set(ids))
     assert all(re.fullmatch(r"[a-z0-9_]+#\d{3}", i) for i in ids)
+
+
+def test_default_size_splits_the_metrics_glossary(tmp_path: Path) -> None:
+    """At the default size each metric definition is not buried in one big glossary chunk
+    (the 1200-character default lost the ROAS question in the Phase 3 eval)."""
+    from mops_copilot.rag.loaders import load_markdown
+    from mops_copilot.synth.docs import build_docs
+    from mops_copilot.synth.world import generate
+
+    glossary = next(d for d in build_docs(generate(42)) if d.doc_id == "pb_metrics_glossary")
+    path = tmp_path / "pb_metrics_glossary.md"
+    path.write_text(glossary.markdown(), encoding="utf-8")
+    chunks = chunk_document(load_markdown(path))
+    assert len(chunks) >= 3
+    assert all(len(c.text) <= 600 for c in chunks)
