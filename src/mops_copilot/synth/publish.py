@@ -116,7 +116,8 @@ def sync_evals(path: Path, dataset_name: str = EVAL_DATASET) -> str:
         ex = existing.get(item_id)
         if ex is None:
             continue
-        if ex.inputs == want["inputs"] and ex.outputs == want["outputs"]:
+        same = ex.inputs == want["inputs"] and ex.outputs == want["outputs"]
+        if same and (ex.metadata or {}) == want["metadata"]:
             unchanged += 1
             continue
         client.update_example(

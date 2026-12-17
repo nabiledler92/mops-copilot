@@ -344,3 +344,46 @@ def test_sync_evals_updates_changed_and_adds_new(
     assert calls == {"update": [("u2", "A2 new")], "create": ["d03"]}
     assert "1 updated, 1 added, 1 unchanged" in report
     assert "only in LangSmith (left as is): x99" in report
+
+
+def test_sync_evals_updates_metadata_only_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An example whose question and answer match but whose metadata lacks a new key
+    (``kind``) is still updated."""
+    from types import SimpleNamespace
+
+    from mops_copilot.synth import publish
+
+    item = {
+        "id": "d01",
+        "slice": "docs",
+        "kind": "direct",
+        "question": "Q1?",
+        "reference_answer": "A1",
+        "source_ids": ["a"],
+        "facts": {},
+    }
+    path = tmp_path / "evals.jsonl"
+    path.write_text(json.dumps(item) + "\n", encoding="utf-8")
+    ex = publish._example(item)
+    old = SimpleNamespace(
+        id="u1", inputs=ex["inputs"], outputs=ex["outputs"], metadata={"id": "d01", "slice": "docs"}
+    )
+    updates: list[dict[str, Any]] = []
+
+    class FakeClient:
+        def has_dataset(self, **_: Any) -> bool:
+            return True
+
+        def list_examples(self, **_: Any) -> list[SimpleNamespace]:
+            return [old]
+
+        def update_example(self, example_id: str, **kwargs: Any) -> None:
+            updates.append(kwargs["metadata"])
+
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test")
+    monkeypatch.setattr("langsmith.Client", FakeClient)
+    report = publish.sync_evals(path)
+    assert updates == [{"id": "d01", "slice": "docs", "kind": "direct"}]
+    assert report.startswith("mops-copilot-eval-v0: 1 updated, 0 added, 0 unchanged")
