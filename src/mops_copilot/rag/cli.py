@@ -1,4 +1,4 @@
-"""`uv run mops-rag <command>`: ingest the docs, ask a question, run the baseline eval."""
+"""`uv run mops-rag <command>`: ingest the docs, ask a question, run an eval, show scores."""
 
 from __future__ import annotations
 
@@ -43,8 +43,15 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--k", type=int, default=None)
     ev.add_argument("--prefix", default="rag-v1-baseline")
 
+    sc = sub.add_parser("scores", help="Average scores of one or more LangSmith experiments.")
+    sc.add_argument(
+        "experiments", nargs="+", help="experiment names, e.g. rag-v1-baseline-6fbd3c4d"
+    )
+
     args = parser.parse_args(argv)
     load_dotenv(find_dotenv(usecwd=True))
+    if args.command == "scores":
+        return _scores(args.experiments)
     rag = load_rag_settings()
     if args.embedder:
         rag = replace(rag, embedder=args.embedder)
@@ -126,7 +133,16 @@ def _eval(slice_name: str, prefix: str, rag: RagSettings) -> int:
         "min_score": rag.min_score,
         "model": load_settings().anthropic_model,
     }
-    print(run_eval(target, slice_name, prefix, meta))
+    summary, name = run_eval(target, slice_name, prefix, meta)
+    print(summary)
+    print(f"Scores (once LangSmith has computed them): uv run mops-rag scores {name}")
+    return 0
+
+
+def _scores(names: list[str]) -> int:
+    from mops_copilot.rag.evaluate import experiment_scores, format_scores
+
+    print(format_scores(experiment_scores(names)))
     return 0
 
 

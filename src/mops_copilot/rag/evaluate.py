@@ -60,7 +60,8 @@ def run_eval(
     experiment_prefix: str,
     metadata: dict[str, Any],
     dataset_name: str = EVAL_DATASET,
-) -> str:
+) -> tuple[str, str]:
+    """Run the slice; return a one-line summary and the experiment name."""
     from langsmith import Client
 
     client = Client()
@@ -75,4 +76,44 @@ def run_eval(
         metadata={"slice": slice_name, **metadata},
         max_concurrency=4,
     )
-    return f"{len(examples)} examples: {results.experiment_name}"
+    return f"{len(examples)} examples: {results.experiment_name}", results.experiment_name
+
+
+ScoreTable = dict[str, dict[str, float | None]]
+
+
+def experiment_scores(names: list[str]) -> ScoreTable:
+    """Average score per evaluator for each experiment, from LangSmith's project stats.
+
+    One ``read_project`` call per experiment, so no runs are listed (``list_runs`` and
+    ``get_experiment_results`` are deprecated and stop working in 2027).
+    """
+    from langsmith import Client
+
+    client = Client()
+    table: ScoreTable = {}
+    for name in names:
+        project = client.read_project(project_name=name, include_stats=True)
+        stats = project.feedback_stats or {}
+        table[name] = {key: s.get("avg") for key, s in stats.items() if isinstance(s, dict)}
+    return table
+
+
+def format_scores(table: ScoreTable) -> str:
+    """One row per evaluator and one column per experiment, in the order given."""
+    if not table:
+        return "No experiments."
+    names = list(table)
+    keys = sorted({key for scores in table.values() for key in scores})
+    if not keys:
+        return "No scores yet: LangSmith may still be computing them, try again shortly."
+    width = max(len(k) for k in keys)
+    cols = [max(len(n), 4) for n in names]
+    lines = [" " * width + "  " + "  ".join(n.rjust(c) for n, c in zip(names, cols, strict=True))]
+    for key in keys:
+        cells = []
+        for name, c in zip(names, cols, strict=True):
+            value = table[name].get(key)
+            cells.append(("-" if value is None else f"{value:.2f}").rjust(c))
+        lines.append(key.ljust(width) + "  " + "  ".join(cells))
+    return "\n".join(lines)
