@@ -69,4 +69,52 @@ def chunk_document(
             )
         ]
 
-    raise NotImplementedError("splitting not written yet")
+    # Step 1: break the body into sections at heading lines.
+    # Each section is (heading text or None, section text).
+    sections: list[tuple[str | None, str]] = []
+    current: list[str] = []  # lines of the section being built
+    heading: str | None = None  # heading of the section being built
+
+    for line in body.splitlines():
+        if line.startswith("#"):
+            # A new heading: save the section we were building, if it has text.
+            text = "\n".join(current).strip()
+            if text:
+                sections.append((heading, text))
+            # Start the new section with the heading line itself.
+            current = [line]
+            heading = line.lstrip("#").strip()
+        else:
+            current.append(line)
+
+    # The loop ends without seeing another heading, so save the last section.
+    text = "\n".join(current).strip()
+    if text:
+        sections.append((heading, text))
+
+    # Step 2: pack neighbouring sections together while they fit in max_chars.
+    # Each piece is (heading where the piece starts, text).
+    pieces: list[tuple[str | None, str]] = []
+    buf = ""  # text of the piece being built
+    buf_heading: str | None = None  # heading at the start of that piece
+
+    for sec_heading, sec_text in sections:
+        if len(sec_text) > max_chars:
+            # Step 3 will split long sections; until then these tests stay xfail.
+            raise NotImplementedError("splitting long sections not written yet")
+        candidate = buf + "\n\n" + sec_text if buf else sec_text
+        if len(candidate) <= max_chars:
+            if not buf:
+                buf_heading = sec_heading  # this section starts the piece
+            buf = candidate
+        else:
+            pieces.append((buf_heading, buf))  # piece is full: save it
+            buf, buf_heading = sec_text, sec_heading  # and start a new one
+    if buf:
+        pieces.append((buf_heading, buf))  # save the last piece
+
+    # Step 4: number the pieces and turn them into chunks.
+    return [
+        Chunk(f"{doc.doc_id}#{i:03d}", doc.doc_id, i, text, doc.title, doc.doc_type, sec)
+        for i, (sec, text) in enumerate(pieces)
+    ]
