@@ -52,7 +52,7 @@ uv sync --all-extras            # adds local Hugging Face embeddings and Streaml
 uv run mops-rag ingest              # chunk + embed the 25 docs into pgvector (mops.doc_chunks)
 uv run mops-rag ask "Why was the Meta lookalike test stopped early?" --sources
 uv run streamlit run app/streamlit_app.py
-uv run mops-rag eval --slice docs   # baseline experiment in LangSmith
+uv run mops-rag eval --slice docs   # experiment in LangSmith, with the LLM judges (--no-judges to skip)
 uv run mops-rag scores rag-v1-baseline-6fbd3c4d rag-v2-cite-precision-563665d2  # compare
 ```
 

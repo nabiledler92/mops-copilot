@@ -1,7 +1,8 @@
 """Run a slice of the LangSmith eval set through the RAG graph.
 
-Phase 2 records a baseline with simple, rule-based scores. Phase 3 adds an LLM
-judge for correctness and groundedness.
+Phase 2 records a baseline with simple, rule-based scores. Phase 3 adds LLM
+judges for correctness and groundedness (see ``judges.py``), passed in as extra
+evaluators.
 """
 
 from __future__ import annotations
@@ -107,7 +108,7 @@ def facts_recall(outputs: Outputs, reference_outputs: Outputs) -> dict[str, Any]
     }
 
 
-EVALUATORS = [
+EVALUATORS: list[Callable[..., dict[str, Any]]] = [
     retrieval_hit,
     retrieval_recall,
     citation_hit,
@@ -123,6 +124,7 @@ def run_eval(
     experiment_prefix: str,
     metadata: dict[str, Any],
     dataset_name: str = EVAL_DATASET,
+    extra_evaluators: list[Callable[..., dict[str, Any]]] | None = None,
 ) -> tuple[str, str]:
     """Run the slice; return a one-line summary and the experiment name."""
     from langsmith import Client
@@ -134,7 +136,7 @@ def run_eval(
     results = client.evaluate(
         target,
         data=examples,
-        evaluators=EVALUATORS,  # type: ignore[arg-type]
+        evaluators=[*EVALUATORS, *(extra_evaluators or [])],
         experiment_prefix=experiment_prefix,
         metadata={"slice": slice_name, **metadata},
         max_concurrency=4,

@@ -42,6 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--slice", default="docs", choices=["docs", "data", "mixed"])
     ev.add_argument("--k", type=int, default=None)
     ev.add_argument("--prefix", default="rag-v1-baseline")
+    ev.add_argument(
+        "--no-judges", action="store_true", help="skip the LLM judges (correctness, groundedness)"
+    )
 
     sc = sub.add_parser("scores", help="Average scores of one or more LangSmith experiments.")
     sc.add_argument(
@@ -64,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         return _ingest(args, rag.embedder, rag.embed_model)
     if args.command == "ask":
         return _ask(" ".join(args.question), args.sources, rag)
-    return _eval(args.slice, args.prefix, rag)
+    return _eval(args.slice, args.prefix, rag, judges=not args.no_judges)
 
 
 def _ingest(args: argparse.Namespace, kind: str, model: str) -> int:
@@ -110,10 +113,13 @@ def _ask(question: str, sources: bool, rag: RagSettings) -> int:
     return 0
 
 
-def _eval(slice_name: str, prefix: str, rag: RagSettings) -> int:
+def _eval(slice_name: str, prefix: str, rag: RagSettings, judges: bool = True) -> int:
     from mops_copilot.config import load_settings
     from mops_copilot.rag.evaluate import run_eval
+    from mops_copilot.rag.judges import make_claude_judge, make_judge_evaluators
     from mops_copilot.rag.pipeline import build_pipeline
+
+    settings = load_settings()
 
     graph = build_pipeline(rag)
 
@@ -131,9 +137,11 @@ def _eval(slice_name: str, prefix: str, rag: RagSettings) -> int:
         "embed_model": rag.embed_model,
         "top_k": rag.top_k,
         "min_score": rag.min_score,
-        "model": load_settings().anthropic_model,
+        "model": settings.anthropic_model,
+        "judge_model": settings.anthropic_model if judges else None,
     }
-    summary, name = run_eval(target, slice_name, prefix, meta)
+    extra = make_judge_evaluators(make_claude_judge(settings.anthropic_model)) if judges else []
+    summary, name = run_eval(target, slice_name, prefix, meta, extra_evaluators=extra)
     print(summary)
     print(f"Scores (once LangSmith has computed them): uv run mops-rag scores {name}")
     return 0
