@@ -14,9 +14,6 @@ from mops_copilot.rag.embed import HashEmbedder
 from mops_copilot.rag.models import Chunk, Hit
 from mops_copilot.rag.retriever import PgRetriever, reciprocal_rank_fusion
 
-pytestmark = pytest.mark.xfail(raises=NotImplementedError, strict=False)
-
-
 # reciprocal_rank_fusion: pure Python, no database.
 
 
