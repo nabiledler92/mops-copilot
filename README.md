@@ -53,6 +53,7 @@ uv run mops-rag ingest              # chunk (600 chars, 100 overlap) + embed the
 uv run mops-rag ask "Why was the Meta lookalike test stopped early?" --sources
 uv run streamlit run app/streamlit_app.py
 uv run mops-rag eval --slice docs   # experiment in LangSmith, with the LLM judges (--no-judges to skip)
+uv run mops-rag eval --slice docs --hybrid   # keyword + vector search (see specs/phase3_hybrid.md)
 uv run mops-rag scores rag-v1-baseline-6fbd3c4d rag-v2-cite-precision-563665d2  # compare
 ```
 
