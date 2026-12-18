@@ -23,6 +23,14 @@ def main(argv: list[str] | None = None) -> int:
     common.add_argument(
         "--hybrid", action="store_true", help="fuse keyword and vector search (RAG_HYBRID)"
     )
+    common.add_argument(
+        "--rerank",
+        action="store_true",
+        help="rerank a shortlist with a cross-encoder (RAG_RERANK)",
+    )
+    common.add_argument(
+        "--reranker", choices=["hf", "overlap"], help="override RERANKER (default: hf)"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     ing = sub.add_parser(
@@ -65,6 +73,10 @@ def main(argv: list[str] | None = None) -> int:
         rag = replace(rag, min_score=0.0)  # hash scores are low; don't filter them out
     if getattr(args, "hybrid", False):
         rag = replace(rag, hybrid=True)
+    if getattr(args, "rerank", False):
+        rag = replace(rag, rerank=True)
+    if getattr(args, "reranker", None):
+        rag = replace(rag, reranker=args.reranker)
     if getattr(args, "k", None):
         rag = replace(rag, top_k=args.k)
 
@@ -143,6 +155,11 @@ def _eval(slice_name: str, prefix: str, rag: RagSettings, judges: bool = True) -
         "top_k": rag.top_k,
         "min_score": rag.min_score,
         "hybrid": rag.hybrid,
+        "rerank": rag.rerank,
+        "rerank_model": (rag.rerank_model if rag.reranker == "hf" else rag.reranker)
+        if rag.rerank
+        else None,
+        "rerank_candidates": rag.rerank_candidates if rag.rerank else None,
         "model": settings.anthropic_model,
         "judge_model": settings.anthropic_model if judges else None,
     }

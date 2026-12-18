@@ -68,3 +68,22 @@ The baseline is `rag-v4-chunk600-c53505a2` (600-character chunks, `bge-small`, v
 only). Watch `retrieval_recall` on the multi-doc questions and `abstention` on the
 unanswerable ones: keyword matches can pull in chunks that share a word but not the
 meaning, and those chunks could tempt the model to answer when it shouldn't.
+
+## Result: tried, not kept
+
+`rag-v6-hybrid-8c7a0236` against the chunk-600 baseline (`rag-v4-chunk600-c53505a2`) and
+an unchanged rerun of it (`rag-v4-chunk600-rerun-6d24744b`), 30 docs questions:
+
+| Score | Baseline | Baseline rerun | Hybrid |
+|---|---|---|---|
+| correctness | 0.90 | 0.92 | 0.85 |
+| retrieval_recall | 0.98 | 0.98 | 0.94 |
+| citation_hit | 0.96 | 0.96 | 1.00 |
+| facts_recall | 0.91 | 0.91 | 0.94 |
+| citation_precision | 0.94 | 0.94 | 0.93 |
+
+The rerun shows the judges move by about 0.02 between identical runs; retrieval scores
+do not move at all. Hybrid's drop is larger than that. On two questions (Brightlane
+target vs actual CPL; whether missed leads were backfilled), keyword matches pushed
+the chunk with the answer out of the top 5, and the copilot answered that the
+documents don't say. The code stays, behind `--hybrid`; the default stays vector only.

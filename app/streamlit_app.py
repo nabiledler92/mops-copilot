@@ -40,6 +40,7 @@ settings = load_rag_settings()
 st.caption(
     f"Answers from the Halvard Analytics docs only · {settings.embed_model} · "
     f"top {settings.top_k} · min score {settings.min_score}"
+    + (f" · reranked by {settings.rerank_model}" if settings.rerank else "")
 )
 
 if "history" not in st.session_state:
