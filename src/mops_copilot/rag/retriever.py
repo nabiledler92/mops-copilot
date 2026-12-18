@@ -86,7 +86,17 @@ def reciprocal_rank_fusion(
     4. No rankings, or only empty ones, give ``[]``.
     5. ``k < 0`` raises ``ValueError``.
     """
-    raise NotImplementedError
+    if k < 0:
+        raise ValueError(f"k must be >= 0, got {k}")
+    scores: dict[str, float] = {}
+    for ranking in rankings:
+        seen: set[str] = set()
+        for position, chunk_id in enumerate(ranking, start=1):
+            if chunk_id in seen:
+                continue
+            seen.add(chunk_id)
+            scores[chunk_id] = scores.get(chunk_id, 0.0) + 1 / (k + position)
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
 
 
 class PgRetriever:
@@ -162,7 +172,42 @@ class PgRetriever:
         5. ``k <= 0`` gives ``[]`` without querying the database.
         6. Pass the query text and vector as query parameters, never pasted into the SQL.
         """
-        raise NotImplementedError
+        if k <= 0:
+            return []
+
+        vector = store.to_vector_literal(self.embedder.embed_query(query))
+        rows = self.conn.execute(
+            """
+            with q as (
+                select replace(plainto_tsquery('english', %(query)s)::text, '&', '|')::tsquery
+                       as terms
+            )
+            select chunk_id, doc_id, chunk_index, title, doc_type, section, text,
+                   1 - (embedding <=> %(vector)s::vector) as score
+            from mops.doc_chunks, q
+            where embedding_model = %(model)s
+              and to_tsvector('english', text) @@ q.terms
+            order by ts_rank_cd(to_tsvector('english', text), q.terms) desc, chunk_id
+            limit %(k)s
+            """,
+            {"query": query, "vector": vector, "model": self.embedder.name, "k": k},
+        ).fetchall()
+
+        return [
+            Hit(
+                Chunk(
+                    chunk_id=row[0],
+                    doc_id=row[1],
+                    index=row[2],
+                    text=row[6],
+                    title=row[3],
+                    doc_type=row[4],
+                    section=row[5],
+                ),
+                float(row[7]),
+            )
+            for row in rows
+        ]
 
     def hybrid_search(self, query: str, k: int, candidates: int = 20) -> list[Hit]:
         """Fuse the vector and keyword rankings and return the best ``k`` chunks.
@@ -176,4 +221,15 @@ class PgRetriever:
            returned (so ``score`` is cosine similarity), in fused order.
         3. ``k <= 0`` gives ``[]`` without searching.
         """
-        raise NotImplementedError
+        if k <= 0:
+            return []
+        vector_hits = self.search(query, candidates)
+        keyword_hits = self.keyword_search(query, candidates)
+        fused = reciprocal_rank_fusion(
+            [
+                [hit.chunk.chunk_id for hit in vector_hits],
+                [hit.chunk.chunk_id for hit in keyword_hits],
+            ]
+        )
+        by_id = {hit.chunk.chunk_id: hit for hit in [*keyword_hits, *vector_hits]}
+        return [by_id[chunk_id] for chunk_id, _score in fused[:k]]
