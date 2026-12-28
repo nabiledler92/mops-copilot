@@ -9,9 +9,13 @@ All data is public or synthetic.
 
 ## Status
 
-**Phase 2: RAG version 1** (in progress). The pipeline around retrieval is built; the
-chunker and retriever are being written by hand against the spec in
-[`specs/phase2_rag.md`](specs/phase2_rag.md).
+**Phase 3: evals that drive the changes** (finishing). LLM judges for correctness and
+groundedness, a harder 30-question docs slice, and five retrieval experiments; the results
+are [below](#results-phase-3). Left: checking the judge against hand grades.
+
+**Phase 2: RAG version 1.** Docs are chunked, embedded with an open Hugging Face model,
+stored in pgvector and answered by Claude with citations. The chunker and retriever are
+written by hand against [`specs/phase2_rag.md`](specs/phase2_rag.md).
 
 **Phase 1: a synthetic marketing world and the first eval set.** A seeded generator builds a
 made-up B2B company (Halvard Analytics) with ad spend, web sessions, leads, Apollo-style
@@ -23,8 +27,8 @@ docs-only, data-only and mixed questions.
 |---|---|---|
 | 0 | Foundations: repo, CI, secrets scanning, first trace | done |
 | 1 | Synthetic marketing world and eval set v0 | done |
-| 2 | RAG v1 | in progress |
-| 3 | Evals that drive the changes | |
+| 2 | RAG v1 | done |
+| 3 | Evals that drive the changes | finishing |
 | 4 | Agent and tools (text-to-SQL, CRM mocks) | |
 | 5 | Guardrails | |
 | 6 | Login, roles, Next.js front end | |
@@ -55,6 +59,8 @@ uv run streamlit run app/streamlit_app.py
 uv run mops-rag eval --slice docs   # experiment in LangSmith, with the LLM judges (--no-judges to skip)
 uv run mops-rag eval --slice docs --hybrid   # keyword + vector search (see specs/phase3_hybrid.md)
 uv run mops-rag eval --slice docs --rerank   # rerank the top 20 with a cross-encoder, keep 5
+uv run mops-rag annotate rag-v4-chunk600-rerun-6d24744b   # grade 12 answers by hand in LangSmith
+uv run mops-rag agreement rag-v4-chunk600-rerun-6d24744b  # how often the judge agrees with you
 uv run mops-rag scores rag-v1-baseline-6fbd3c4d rag-v2-cite-precision-563665d2  # compare
 ```
 
@@ -62,6 +68,46 @@ Each question is a LangSmith trace with a `retrieve` step (chunks and scores) an
 `generate` step (prompt, Claude call, answer). Answers cite doc IDs such as
 `[pb_webinar]`, and say "I don't know" when nothing relevant is retrieved. See
 [`specs/phase2_rag.md`](specs/phase2_rag.md) for the design and the eval scores.
+
+## Results (phase 3)
+
+30 docs questions from `mops-copilot-eval-v0`: 14 direct, 6 paraphrased, 6 that need two
+documents and 4 the docs can't answer. Each row is a LangSmith experiment; correctness and
+groundedness are scored by Claude judges, the rest by code.
+
+| Experiment | Correctness | Retrieval recall | Citation precision | Facts recall | Decision |
+|---|---|---|---|---|---|
+| Baseline: 1200-char chunks, bge-small, top 5 (`rag-v3-hard-baseline-1d27fad5`) | 0.88 | 0.92 | 0.94 | 0.97 | baseline |
+| **600-char chunks, 100 overlap** (`rag-v4-chunk600-c53505a2`) | **0.90** | **0.98** | 0.94 | 0.91 | **kept** |
+| same, rerun unchanged (`rag-v4-chunk600-rerun-6d24744b`) | 0.92 | 0.98 | 0.94 | 0.91 | noise check |
+| 400-char chunks (`rag-v4-chunk400-06e91752`) | 0.73 | 0.88 | | | not kept |
+| bge-base embeddings at 600 (`rag-v5-bge-base-6a8dcd4c`) | 0.92 | 0.96 | 0.96 | | not kept |
+| Hybrid keyword + vector, RRF (`rag-v6-hybrid-8c7a0236`) | 0.85 | 0.94 | 0.93 | 0.94 | not kept |
+| Cross-encoder reranker, top 20 → 5 (`rag-v7-rerank-d147a941`) | 0.92 | 0.94 | 0.92 | 0.94 | not kept |
+
+**The change kept: 600-character chunks.** At 1,200 characters the metrics glossary was one
+chunk, so the ROAS definition never ranked high enough and the copilot wrongly said it
+didn't know; two-document questions also lost one of their sources. At 600 characters
+retrieval recall went from 0.92 to 0.98 and retrieval hit from 0.96 to 1.00. 400 characters
+cut definitions and their numbers apart and was much worse.
+
+**How to read the table.** Running the kept setup twice gave correctness 0.90 and 0.92 and
+identical retrieval scores, so the judges move by about 0.02 between runs and retrieval
+does not move at all. Differences under 0.02 in correctness are noise.
+
+**Tried and not kept.**
+- *bge-base embeddings*: three times the size of bge-small, slightly lower recall; the
+  correctness and precision gains are within the noise.
+- *Hybrid search*: on two questions keyword matches pushed the chunk with the answer out of
+  the top 5 and the copilot said the documents don't say. Details in
+  [`specs/phase3_hybrid.md`](specs/phase3_hybrid.md).
+- *Reranker* (`BAAI/bge-reranker-base`): fixed two partly correct answers and broke the two
+  questions that need both the June and the September webinar documents, because it scores
+  each chunk alone against the whole question. Median latency rose from 2.8 s to 15.4 s.
+
+**Judge agreement:** pending. `mops-rag annotate` loads 12 answers into a LangSmith
+annotation queue; after grading them by hand, `mops-rag agreement` reports how often the
+correctness judge agrees.
 
 ## The synthetic world (phase 1)
 
