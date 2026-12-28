@@ -62,10 +62,25 @@ def main(argv: list[str] | None = None) -> int:
         "experiments", nargs="+", help="experiment names, e.g. rag-v1-baseline-6fbd3c4d"
     )
 
+    an = sub.add_parser(
+        "annotate", help="Load a sample of an experiment's answers into a LangSmith queue."
+    )
+    an.add_argument("experiment", help="e.g. rag-v4-chunk600-rerun-6d24744b")
+    an.add_argument("--n", type=int, default=12, help="how many answers to grade (default 12)")
+
+    ag = sub.add_parser("agreement", help="Compare your queue grades with the judge's.")
+    ag.add_argument("experiment")
+
     args = parser.parse_args(argv)
     load_dotenv(find_dotenv(usecwd=True))
     if args.command == "scores":
         return _scores(args.experiments)
+    if args.command in ("annotate", "agreement"):
+        from mops_copilot.rag import annotate
+
+        if args.command == "annotate":
+            return annotate.annotate(args.experiment, args.n)
+        return annotate.report(args.experiment)
     rag = load_rag_settings()
     if args.embedder:
         rag = replace(rag, embedder=args.embedder)
