@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +17,7 @@ from mops_copilot.rag.annotate import (
     format_agreement,
     select_for_review,
     to_row,
+    window_start,
 )
 
 
@@ -97,7 +98,7 @@ class FakeClient:
 
     def read_project(self, *, project_name: str) -> Any:
         self.calls.append(("read_project", project_name))
-        return SimpleNamespace(id="proj-1")
+        return SimpleNamespace(id="proj-1", start_time=datetime(2026, 12, 18, 7, 0))
 
     async def _iterate(self) -> AsyncIterator[Any]:
         for run in self._runs:
@@ -141,6 +142,13 @@ def test_fetch_rows_asks_for_root_runs_of_the_experiment() -> None:
     assert query["project_ids"] == ["proj-1"]
     assert query["is_root"] is True
     assert {"ID", "START_TIME", "INPUTS", "FEEDBACK_STATS"} <= set(query["selects"])
+    # Without this, runs.query only looks back one day and an older experiment is empty.
+    assert query["min_start_time"] == datetime(2026, 12, 18, 6, 59, tzinfo=UTC)
+
+
+def test_window_start_without_a_project_start_time_looks_back_a_year() -> None:
+    start = window_start(SimpleNamespace())
+    assert timedelta(days=364) < datetime.now(UTC) - start < timedelta(days=366)
 
 
 def test_create_queue_loads_the_sample_with_a_rubric() -> None:
