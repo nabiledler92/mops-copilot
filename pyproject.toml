@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]>=3.3.10",
     "pypdf>=7.4.0",
     "python-dotenv>=1.2.4",
+    "sqlglot>=27",
 ]
 
 [project.scripts]

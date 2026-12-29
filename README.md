@@ -29,7 +29,7 @@ docs-only, data-only and mixed questions.
 | 1 | Synthetic marketing world and eval set v0 | done |
 | 2 | RAG v1 | done |
 | 3 | Evals that drive the changes | done |
-| 4 | Agent and tools (text-to-SQL, CRM mocks) | |
+| 4 | Agent and tools (text-to-SQL, CRM mocks) | in progress |
 | 5 | Guardrails | |
 | 6 | Login, roles, Next.js front end | |
 | 7 | Cost and speed control | |
