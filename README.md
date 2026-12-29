@@ -9,9 +9,9 @@ All data is public or synthetic.
 
 ## Status
 
-**Phase 3: evals that drive the changes** (finishing). LLM judges for correctness and
-groundedness, a harder 30-question docs slice, and five retrieval experiments; the results
-are [below](#results-phase-3). Left: checking the judge against hand grades.
+**Phase 3: evals that drive the changes.** LLM judges for correctness and groundedness, a
+harder 30-question docs slice, five retrieval experiments and a hand check of the judge.
+The results are [below](#results-phase-3).
 
 **Phase 2: RAG version 1.** Docs are chunked, embedded with an open Hugging Face model,
 stored in pgvector and answered by Claude with citations. The chunker and retriever are
@@ -28,7 +28,7 @@ docs-only, data-only and mixed questions.
 | 0 | Foundations: repo, CI, secrets scanning, first trace | done |
 | 1 | Synthetic marketing world and eval set v0 | done |
 | 2 | RAG v1 | done |
-| 3 | Evals that drive the changes | finishing |
+| 3 | Evals that drive the changes | done |
 | 4 | Agent and tools (text-to-SQL, CRM mocks) | |
 | 5 | Guardrails | |
 | 6 | Login, roles, Next.js front end | |
@@ -105,9 +105,25 @@ does not move at all. Differences under 0.02 in correctness are noise.
   questions that need both the June and the September webinar documents, because it scores
   each chunk alone against the whole question. Median latency rose from 2.8 s to 15.4 s.
 
-**Judge agreement:** pending. `mops-rag annotate` loads 12 answers into a LangSmith
-annotation queue; after grading them by hand, `mops-rag agreement` reports how often the
-correctness judge agrees.
+**Judge agreement.** I graded 12 answers from `rag-v4-chunk600-rerun-6d24744b` by hand in a
+LangSmith annotation queue (`mops-rag annotate`, then `mops-rag agreement`). The 12 were the 5
+the judge gave partial credit, plus 7 it marked correct, chosen at random.
+
+| Graded | Exact agreement | Pass/fail agreement | Mean gap |
+|---|---|---|---|
+| 12 | 0.58 (7 of 12) | 0.58 | 0.21 |
+
+All five disagreements go the same way: the judge gave 0.5 and I gave 1.0. Those questions are
+the July tracking incident, backfilling its leads, the 6 October LinkedIn decision, the
+webinar playbook change, and June against September cost per registration. On all seven
+answers it marked correct, I agreed. So the judge never over-credits; it is stricter than a
+human reader on answers that leave out a secondary detail from the reference.
+
+What this means for the table: the correctness scores are a floor, not the true rate.
+Because the judge is strict in the same way every run, comparing variants still works, and
+the 600-character decision rests on retrieval recall, which is scored by code. Next step:
+read the judge's reasoning on these five and either loosen the rubric or mark those
+reference facts as optional.
 
 ## The synthetic world (phase 1)
 
