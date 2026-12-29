@@ -19,7 +19,7 @@ import asyncio
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 JUDGE_KEY = "correctness"
@@ -138,12 +138,28 @@ def format_agreement(a: Agreement) -> str:
 # LangSmith calls. ``client`` is a ``langsmith.Client``.
 
 
+def window_start(project: Any) -> datetime:
+    """Where the run search starts: a minute before the experiment began.
+
+    ``runs.query`` only looks back one day unless told otherwise, so an experiment
+    from last week would come back empty without this. With no start time on the
+    project, look back a year.
+    """
+    started = getattr(project, "start_time", None)
+    if isinstance(started, datetime):
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=UTC)
+        return started - timedelta(minutes=1)
+    return datetime.now(UTC) - timedelta(days=365)
+
+
 async def fetch_rows(client: Any, experiment: str) -> list[RunRow]:
     project = client.read_project(project_name=experiment)
     rows = []
     async for run in client.runs.query(
         project_ids=[str(project.id)],
         is_root=True,
+        min_start_time=window_start(project),
         selects=["ID", "START_TIME", "INPUTS", "FEEDBACK_STATS"],
     ):
         rows.append(to_row(run))
@@ -162,9 +178,12 @@ def ensure_feedback_config(client: Any) -> None:
 async def create_queue(
     client: Any, experiment: str, n: int = DEFAULT_SAMPLE
 ) -> tuple[Any, list[RunRow]]:
-    rows = select_for_review(await fetch_rows(client, experiment), n)
+    found = await fetch_rows(client, experiment)
+    rows = select_for_review(found, n)
     if not rows:
-        raise SystemExit(f"{experiment} has no runs with a {JUDGE_KEY!r} score to review.")
+        raise SystemExit(
+            f"{experiment}: found {len(found)} runs, none with a {JUDGE_KEY!r} score to review."
+        )
     ensure_feedback_config(client)
     queue = client.create_annotation_queue(
         name=f"judge-check {experiment}",
