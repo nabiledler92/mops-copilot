@@ -11,8 +11,8 @@ You write ``check_sql``. The contract is its docstring, and
 
 from __future__ import annotations
 
-import sqlglot  # noqa: F401  (for check_sql, once written)
-from sqlglot import expressions as exp  # noqa: F401
+import sqlglot
+from sqlglot import expressions as exp
 
 VIEW_SCHEMA = "mops_views"
 
@@ -134,4 +134,57 @@ def check_sql(
         Lower-case it before comparing.
       - ``tree.args.get("limit")``; ``tree.limit(n, copy=False)`` sets it.
     """
-    raise NotImplementedError("write check_sql: see the docstring")
+    # Rule 1: a bad row_limit is the caller's bug, so ValueError, not SQLRejected.
+    if row_limit < 1:
+        raise ValueError(f"row_limit must be at least 1, got {row_limit}")
+    # Rule 2: parse, and require exactly one statement.
+    try:
+        parsed = sqlglot.parse(sql, read="postgres")
+    except sqlglot.errors.ParseError as e:
+        raise SQLRejected(f"could not parse the query as Postgres SQL: {e}") from e
+
+    statements = [tree for tree in parsed if tree is not None]
+    if len(statements) != 1:
+        raise SQLRejected(f"expected exactly one SQL statement, got {len(statements)}")
+    tree = statements[0]
+    # Rules 3 to 6 go here, each checking `tree`.
+    if not isinstance(tree, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
+        raise SQLRejected(f"only SELECT queries may run, not {tree.key.upper()}")
+    if tree.find(exp.Insert, exp.Update, exp.Delete, exp.Merge):
+        raise SQLRejected("the query changes data (INSERT, UPDATE, DELETE or MERGE inside it)")
+    if tree.find(exp.Into):
+        raise SQLRejected("SELECT ... INTO creates a table and is not allowed")
+    if tree.find(exp.Lock):
+        raise SQLRejected("FOR UPDATE / FOR SHARE takes locks and is not allowed")
+    # Rule 4: only mops_views.<allowed view>, or a CTE defined in this query.
+    allowed = {name.lower() for name in allowed_views}
+    cte_names = {cte.alias.lower() for cte in tree.find_all(exp.CTE)}
+    for table in tree.find_all(exp.Table):
+        schema = table.db.lower()
+        name = table.name.lower()
+        if not schema and not table.catalog and name in cte_names:
+            continue  # a reference to a CTE from this same query
+        if table.catalog or schema != VIEW_SCHEMA or name not in allowed:
+            shown = ".".join(p for p in (table.catalog, table.db, table.name) if p)
+            raise SQLRejected(
+                f"{shown or table.sql()} is not an allowed view; "
+                f"query only {VIEW_SCHEMA}.<view>, one of: {', '.join(sorted(allowed))}"
+            )
+    # Rule 5: no blocked functions anywhere in the query.
+    for func in tree.find_all(exp.Func):
+        if isinstance(func, exp.Anonymous):
+            name = func.name.lower()  # a function sqlglot doesn't know, e.g. pg_sleep
+        else:
+            name = func.name.lower() if isinstance(func, exp.Anonymous) else func.sql_name().lower()
+        if name in BLOCKED_FUNCTIONS or name.startswith(BLOCKED_PREFIXES):
+            raise SQLRejected(f"the function {name}() is not allowed in copilot queries")
+    # Rule 6: the outermost query returns at most row_limit rows.
+    limit = tree.args.get("limit")
+    current = None
+    if limit is not None:
+        value = limit.expression
+        if isinstance(value, exp.Literal) and value.is_int:
+            current = int(value.this)
+    tree.limit(row_limit if current is None else min(current, row_limit), copy=False)
+
+    return tree.sql(dialect="postgres")
