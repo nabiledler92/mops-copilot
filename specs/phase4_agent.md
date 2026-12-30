@@ -29,13 +29,29 @@ Each is its own pull request.
    synthetic tables (sequences and enrollments; deals, stages, owners), with tools
    that call them. They show the agent working through an API, not only SQL.
 6. **Router.** A LangGraph node classifies the question as `docs`, `data`, `crm` or
-   `mix` and runs the tools; `mix` runs the docs retriever and the data tools, then
+   `mixed` and runs the tools; `mixed` runs the docs retriever and the data tools, then
    answers from both. Every tool call is a span in the trace.
 7. **Evals.** Data and mixed slices with: the existing correctness judge; a
    *numbers* evaluator in code (the figures in the answer match the reference within
    rounding); and *route accuracy* (the router's label against the slice). Failures
    get a LangSmith tag: `wrong_route`, `sql_rejected`, `sql_error`, `wrong_number`,
    `missing_doc`, `other`.
+   - **Retrieval and citation metrics score doc sources only.** Data and mixed items
+     list tables as `table:<name>` in `source_ids`; leave those out of
+     `retrieval_hit`, `retrieval_recall`, `citation_hit` and `citation_precision`, so a
+     right answer from SQL is not marked down for not retrieving a "doc" that is a
+     table. An item with no doc sources left gets no score on these metrics, as
+     unanswerable questions do now.
+   - **The groundedness judge sees the SQL results.** Pass it the rows each SQL tool
+     call returned (with the query), next to the retrieved docs, so figures that came
+     from the database count as grounded.
+   - **Docs-only baseline.** Run the Phase 3 docs-only graph on the data and mixed
+     slices and record its scores, so the agent's gain is measured against it.
+   - **Route labels match the slices.** The router's labels line up with the slice names, so
+     route accuracy is a straight comparison: `mix` is renamed `mixed`, and a `crm`
+     route counts as `data` (the eval set has no CRM slice).
+   - **Today is 31 October 2026.** The agent's prompt says so, so "this month", "last
+     week" and "to date" resolve to the dates the reference answers use.
 8. **Public data.** Rerun the data questions on a public dataset loaded into the same
    views, to check the tools don't only work on our own synthetic world.
 
