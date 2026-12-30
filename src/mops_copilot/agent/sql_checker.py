@@ -147,7 +147,7 @@ def check_sql(
     if len(statements) != 1:
         raise SQLRejected(f"expected exactly one SQL statement, got {len(statements)}")
     tree = statements[0]
-    # Rules 3 to 6 go here, each checking `tree`.
+    # Rule 3: a read-only query, all the way down.
     if not isinstance(tree, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
         raise SQLRejected(f"only SELECT queries may run, not {tree.key.upper()}")
     if tree.find(exp.Insert, exp.Update, exp.Delete, exp.Merge):
@@ -172,10 +172,7 @@ def check_sql(
             )
     # Rule 5: no blocked functions anywhere in the query.
     for func in tree.find_all(exp.Func):
-        if isinstance(func, exp.Anonymous):
-            name = func.name.lower()  # a function sqlglot doesn't know, e.g. pg_sleep
-        else:
-            name = func.name.lower() if isinstance(func, exp.Anonymous) else func.sql_name().lower()
+        name = func.name.lower() if isinstance(func, exp.Anonymous) else func.sql_name().lower()
         if name in BLOCKED_FUNCTIONS or name.startswith(BLOCKED_PREFIXES):
             raise SQLRejected(f"the function {name}() is not allowed in copilot queries")
     # Rule 6: the outermost query returns at most row_limit rows.
