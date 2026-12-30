@@ -29,7 +29,7 @@ Each is its own pull request.
    synthetic tables (sequences and enrollments; deals, stages, owners), with tools
    that call them. They show the agent working through an API, not only SQL.
 6. **Router.** A LangGraph node classifies the question as `docs`, `data`, `crm` or
-   `mix` and runs the tools; `mix` runs the docs retriever and the data tools, then
+   `mixed` and runs the tools; `mixed` runs the docs retriever and the data tools, then
    answers from both. Every tool call is a span in the trace.
 7. **Evals.** Data and mixed slices with: the existing correctness judge; a
    *numbers* evaluator in code (the figures in the answer match the reference within
