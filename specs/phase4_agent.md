@@ -13,7 +13,7 @@ Each is its own pull request.
 
 1. **SQL checker** (you write it). `src/mops_copilot/agent/sql_checker.py`: the
    contract is the `check_sql` docstring, the acceptance test is
-   `tests/agent/test_sql_checker.py` (44 tests, xfail until it is written).
+   `tests/agent/test_sql_checker.py` (52 tests, xfail until it is written).
    Read-only views in `sql/views.sql`.
 2. **Read-only access.** Apply `sql/views.sql`, and add a `mops_reader` role that can
    only `select` on `mops_views` (no `mops`, no `mops_truth`). The tool connects as
@@ -76,7 +76,8 @@ enough on its own.
 - Collect CTE names first; a bare table name is fine only if it is one of them.
 - Return `tree.sql(dialect="postgres")`, not the input, so what runs is what you
   checked (including the limit you set).
-- The tests that probably take longest: `limit all`, `select ... into`, and functions
-  sqlglot knows by name versus ones it doesn't (`exp.Anonymous`).
+- The tests that probably take longest: `limit all`, `select ... into`, a `delete`
+  hidden inside a `WITH`, and functions sqlglot knows by name (`version()` arrives as
+  `CURRENT_VERSION`) versus ones it doesn't (`exp.Anonymous`).
 
 When the tests pass, delete `pytestmark` at the top of `tests/agent/test_sql_checker.py`.

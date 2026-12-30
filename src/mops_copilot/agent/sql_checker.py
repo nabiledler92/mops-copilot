@@ -33,11 +33,39 @@ ALLOWED_VIEWS: frozenset[str] = frozenset(
 
 DEFAULT_ROW_LIMIT = 200
 
-# Functions that read files, sleep, signal other sessions or change settings.
-# A function is blocked if its lower-cased name is in this set or starts with "pg_".
+# Functions that read files or large objects, sleep, signal other sessions, change
+# settings, report on the server, or run SQL passed to them as a string (which
+# would get past rule 4). A function is blocked if its lower-cased name is in this
+# set or starts with one of BLOCKED_PREFIXES. sqlglot renames some functions: it
+# reads ``version()`` as ``CURRENT_VERSION``, so both names are listed.
 BLOCKED_FUNCTIONS: frozenset[str] = frozenset(
-    {"dblink", "dblink_exec", "lo_import", "lo_export", "set_config", "current_setting"}
+    {
+        # run another database or a SQL string
+        "dblink",
+        "dblink_exec",
+        "query_to_xml",
+        "query_to_xmlschema",
+        "query_to_xml_and_xmlschema",
+        "cursor_to_xml",
+        "cursor_to_xmlschema",
+        "table_to_xml",
+        "table_to_xmlschema",
+        "table_to_xml_and_xmlschema",
+        "schema_to_xml",
+        "database_to_xml",
+        # settings
+        "set_config",
+        "current_setting",
+        # who and where the server is
+        "version",
+        "current_version",
+        "current_user",
+        "session_user",
+        "inet_server_addr",
+        "inet_server_port",
+    }
 )
+BLOCKED_PREFIXES: tuple[str, ...] = ("pg_", "lo_")
 
 
 class SQLRejected(ValueError):
@@ -62,14 +90,25 @@ def check_sql(
        ``UPDATE``, ``DELETE``, ``DROP``, ``CREATE``, ``ALTER``, ``TRUNCATE``,
        ``COPY``, ``GRANT``, ``SET`` ...) is rejected. So are ``SELECT ... INTO``
        (it creates a table) and ``FOR UPDATE`` / ``FOR SHARE`` (they take locks).
+       Checking the top of the tree is not enough: Postgres runs an ``INSERT``,
+       ``UPDATE``, ``DELETE`` or ``MERGE`` inside a ``WITH`` even when the outer
+       statement is a ``SELECT``
+       (``with d as (delete from mops_views.leads returning *) select * from d``),
+       so reject any of those anywhere in the tree.
     4. Every table it reads, in any FROM, JOIN, subquery or CTE body, is
        ``mops_views.<name>`` with ``<name>`` in ``allowed_views``. Names are
        compared lower-case. A bare name is allowed only when it is a CTE defined in
        the same query (``with x as (...) select * from x``). Anything else,
        including ``mops.leads``, ``mops_truth.*``, ``pg_catalog.*`` and an
-       unqualified ``leads``, is rejected.
-    5. No blocked function anywhere: a name in ``BLOCKED_FUNCTIONS``, or any name
-       starting with ``pg_`` (``pg_sleep``, ``pg_read_file`` ...).
+       unqualified ``leads``, is rejected. This rule only sees tables written as
+       tables: SQL inside a string literal is never parsed, which is why rule 5
+       blocks the functions that run a string as SQL.
+    5. No blocked function anywhere: a name in ``BLOCKED_FUNCTIONS`` or one that
+       starts with a prefix in ``BLOCKED_PREFIXES``. That covers functions that
+       run SQL from a string (``query_to_xml('select * from mops.leads', ...)``,
+       ``dblink``), large objects (``lo_get``, ``lo_import`` ...), ``pg_sleep``,
+       ``pg_read_file`` and the rest of ``pg_*``, settings, and functions that
+       report on the server (``version()``, ``current_user``, ``session_user``).
     6. The outermost query returns at most ``row_limit`` rows: add
        ``LIMIT row_limit`` if it has none, lower a larger literal limit to
        ``row_limit``, keep a smaller one. A limit that isn't a plain integer
@@ -87,9 +126,12 @@ def check_sql(
         schema ("" if none) and ``t.name`` the table. CTE names:
         ``{cte.alias for cte in tree.find_all(exp.CTE)}``.
       - ``tree.find(exp.Into)``, ``tree.find(exp.Lock)``.
-      - Functions: ``tree.find_all(exp.Anonymous)`` for ones sqlglot doesn't know
-        (use ``f.name``), and ``tree.find_all(exp.Func)`` with ``f.sql_name()``
-        for ones it does.
+      - ``tree.find(exp.Insert, exp.Update, exp.Delete, exp.Merge)`` finds a
+        data-modifying statement at any depth, including inside a CTE.
+      - Functions: ``tree.find_all(exp.Func)`` walks every call. For ones sqlglot
+        doesn't know (``isinstance(f, exp.Anonymous)``) the name is ``f.name``;
+        for ones it does, ``f.sql_name()`` (``CURRENT_USER``, ``CURRENT_VERSION``).
+        Lower-case it before comparing.
       - ``tree.args.get("limit")``; ``tree.limit(n, copy=False)`` sets it.
     """
     raise NotImplementedError("write check_sql: see the docstring")
