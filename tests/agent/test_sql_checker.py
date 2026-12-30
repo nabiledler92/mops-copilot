@@ -1,8 +1,4 @@
-"""Acceptance tests for ``check_sql`` (see its docstring).
-
-Marked xfail while ``check_sql`` raises NotImplementedError; delete ``pytestmark``
-once they pass.
-"""
+"""Acceptance tests for ``check_sql`` (see its docstring)."""
 
 from __future__ import annotations
 
@@ -11,8 +7,6 @@ import sqlglot
 from sqlglot import expressions as exp
 
 from mops_copilot.agent.sql_checker import SQLRejected, check_sql
-
-pytestmark = pytest.mark.xfail(raises=NotImplementedError, reason="check_sql not written yet")
 
 
 def limit_of(sql: str) -> int | None:
