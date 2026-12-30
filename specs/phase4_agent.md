@@ -35,7 +35,29 @@ Each is its own pull request.
    *numbers* evaluator in code (the figures in the answer match the reference within
    rounding); and *route accuracy* (the router's label against the slice). Failures
    get a LangSmith tag: `wrong_route`, `sql_rejected`, `sql_error`, `wrong_number`,
-   `missing_doc`, `other`.
+   `missing_doc`, `other`. Before the first run:
+   - **Docs-only baseline first.** Run the phase 3 pipeline (chunk 600, no tools) on
+     the data and mixed slices and record it as the baseline experiment, so the
+     agent's gain is measured against it rather than assumed.
+   - **Score only doc sources in the retrieval and citation metrics.** Answers now
+     cite SQL results and CRM calls as well as docs. Retrieval recall, retrieval
+     hit and the citation metrics count only doc IDs, on both sides, and skip a
+     question whose reference has no doc sources (most of the data slice) instead
+     of scoring it 0 or 1.
+   - **Pass SQL results to the groundedness judge.** The judge sees what the
+     answer was built from: the retrieved chunks *and* the rows each SQL query
+     returned (with the query) and each CRM tool result. Otherwise a correct number
+     from the database reads as made up.
+   - **Align the route labels with the slices.** The router's labels are `docs`,
+     `data`, `crm` and `mixed` (not `mix`), so they match the slice names. Route
+     accuracy counts `data` or `crm` as right for a data-slice question (CRM
+     questions such as win rate and pipeline are in that slice), and only the slice
+     name otherwise.
+   - **Set today as 31 October 2026 in the prompt.** The synthetic world ends on 31
+     October 2026, and questions such as "the last webinar" or "open pipeline" depend
+     on the date. The router, text-to-SQL and answer prompts all say "Today is 31
+     October 2026", so every run reads relative dates the same way, whatever the
+     real date.
 8. **Public data.** Rerun the data questions on a public dataset loaded into the same
    views, to check the tools don't only work on our own synthetic world.
 

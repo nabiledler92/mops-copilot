@@ -82,7 +82,7 @@ def check_sql(
       - ``sqlglot.parse(sql, read="postgres")`` gives a list of trees; it raises
         ``sqlglot.errors.ParseError`` on bad SQL. Drop ``None`` entries.
       - ``isinstance(tree, (exp.Select, exp.Union, exp.Intersect, exp.Except))``;
-        a ``WITH`` is stored on the select itself, under ``tree.args.get("with")``.
+        a ``WITH`` is stored on the select itself, under ``tree.args.get("with_")``.
       - ``tree.find_all(exp.Table)`` walks every table reference; ``t.db`` is the
         schema ("" if none) and ``t.name`` the table. CTE names:
         ``{cte.alias for cte in tree.find_all(exp.CTE)}``.
