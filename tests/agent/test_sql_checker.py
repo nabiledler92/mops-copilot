@@ -166,6 +166,40 @@ def test_rejects_blocked_functions(sql: str) -> None:
         check_sql(sql)
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "with d as (delete from mops_views.leads returning *) select * from d",
+        "with u as (update mops_views.deals set value_usd = 0 returning *) select * from u",
+        "with i as (insert into mops_views.leads (lead_id) values ('x') returning *)"
+        " select * from i",
+    ],
+)
+def test_rejects_data_changes_inside_with(sql: str) -> None:
+    """Rule 3: Postgres runs these even though the outer statement is a SELECT."""
+    with pytest.raises(SQLRejected):
+        check_sql(sql)
+
+
+def test_rejects_sql_run_from_a_string() -> None:
+    """Rules 4 and 5: the string is never parsed, so mops.leads is not seen as a table."""
+    with pytest.raises(SQLRejected):
+        check_sql("select query_to_xml('select * from mops.leads', true, true, '')")
+
+
+def test_rejects_large_object_functions() -> None:
+    """Rule 5: every lo_* function, not only lo_import and lo_export."""
+    with pytest.raises(SQLRejected):
+        check_sql("select lo_get(1)")
+
+
+@pytest.mark.parametrize("sql", ["select version()", "select current_user", "select session_user"])
+def test_rejects_server_details(sql: str) -> None:
+    """Rule 5: sqlglot reads these as CURRENT_VERSION, CURRENT_USER and SESSION_USER."""
+    with pytest.raises(SQLRejected):
+        check_sql(sql)
+
+
 def test_rejects_select_into() -> None:
     with pytest.raises(SQLRejected):
         check_sql("select * into new_table from mops_views.leads")
